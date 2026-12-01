@@ -1,0 +1,159 @@
+"""Cuenta de empresa: cerrar ofertas, no postularse, perfil, panel y talento.
+Lo de base de datos requiere TEST_DATABASE_URL (ver conftest.py)."""
+
+import pytest
+
+from app.api.routes.professional import AccountTypeUpdate
+from tests.test_people_and_applications import make_job, me_id
+from tests.test_publication_interactions import make_user
+
+
+# Sin base de datos ------------------------------------------------------------
+def test_sitio_web_de_la_empresa():
+    data = AccountTypeUpdate(
+        account_type="company", company_name="Tech SV", company_website="techsv.com"
+    )
+    assert data.company_website == "https://techsv.com"
+    with pytest.raises(ValueError):
+        AccountTypeUpdate(
+            account_type="company", company_name="Tech SV", company_website="no web"
+        )
+
+
+# Con base de datos ------------------------------------------------------------
+async def _company_and_student(client):
+    company = await make_user(client, "rrhh@techsv.com", "Empresa")
+    ana = await make_user(client, "ana@ues.edu.sv", "Ana")
+    job = await make_job(client, company)  # pasa la cuenta a empresa
+    return company, ana, job
+
+
+async def test_cerrar_oferta_y_postular(client):
+    company, ana, job = await _company_and_student(client)
+
+    # Una empresa no se postula.
+    other = await make_user(client, "otra@empresa.com", "Otra")
+    await client.put(
+        "/auth/account-type",
+        headers=other,
+        json={"account_type": "company", "company_name": "Otra SA"},
+    )
+    denied = await client.post(
+        "/applications", headers=other, json={"publication_id": job}
+    )
+    assert denied.status_code == 403
+
+    # Solo la autora cierra la oferta.
+    assert (
+        await client.patch(
+            f"/publications/{job}/close", headers=ana, json={"closed": True}
+        )
+    ).status_code == 403
+    closed = await client.patch(
+        f"/publications/{job}/close", headers=company, json={"closed": True}
+    )
+    assert closed.json()["is_closed"] is True
+
+    # Cerrada: no sale en Empleos ni recibe postulaciones…
+    jobs = (await client.get("/publications?opportunities=true", headers=ana)).json()
+    assert job not in [p["id"] for p in jobs]
+    late = await client.post("/applications", headers=ana, json={"publication_id": job})
+    assert late.status_code == 400
+    # …pero la empresa sí la ve si la pide.
+    company_id = await me_id(client, company)
+    mine = (
+        await client.get(
+            f"/publications?opportunities=true&include_closed=true&author={company_id}",
+            headers=company,
+        )
+    ).json()
+    assert [p["id"] for p in mine] == [job]
+
+    reopened = await client.patch(
+        f"/publications/{job}/close", headers=company, json={"closed": False}
+    )
+    assert reopened.json()["is_closed"] is False
+    ok = await client.post("/applications", headers=ana, json={"publication_id": job})
+    assert ok.status_code == 201
+
+
+async def test_perfil_publico_de_empresa(client):
+    company, ana, job = await _company_and_student(client)
+    await client.put(
+        "/auth/account-type",
+        headers=company,
+        json={
+            "account_type": "company",
+            "company_name": "Tech SV",
+            "company_website": "techsv.com",
+            "company_location": "San Salvador",
+        },
+    )
+    company_id = await me_id(client, company)
+    profile = (await client.get(f"/profiles/{company_id}", headers=ana)).json()
+    assert profile["company_website"] == "https://techsv.com"
+    assert profile["company_location"] == "San Salvador"
+    assert profile["open_jobs_count"] == 1
+    assert profile["has_cv"] is False
+    assert profile["skill_details"] == []
+
+
+async def test_panel_de_empresa(client):
+    company, ana, job = await _company_and_student(client)
+    luis = await make_user(client, "luis@ues.edu.sv", "Luis")
+    first = await client.post(
+        "/applications", headers=ana, json={"publication_id": job}
+    )
+    await client.post("/applications", headers=luis, json={"publication_id": job})
+    await client.patch(
+        f"/applications/{first.json()['id']}",
+        headers=company,
+        json={"status": "interview"},
+    )
+
+    # Un estudiante no tiene panel.
+    assert (await client.get("/company/dashboard", headers=ana)).status_code == 403
+
+    data = (await client.get("/company/dashboard", headers=company)).json()
+    assert data["totals"]["open_offers"] == 1
+    assert data["totals"]["applicants"] == 2
+    assert data["totals"]["new_last_7_days"] == 2
+    assert data["totals"]["by_status"]["interview"] == 1
+    assert data["totals"]["by_status"]["new"] == 1
+    offer = data["offers"][0]
+    assert (offer["applicants"], offer["new_applicants"]) == (2, 1)
+    assert len(data["recent"]) == 2
+
+    # Postulaciones filtradas por oferta y estado.
+    filtered = (
+        await client.get(
+            f"/applications/received?publication_id={job}&status=interview",
+            headers=company,
+        )
+    ).json()
+    assert [a["id"] for a in filtered] == [first.json()["id"]]
+
+
+async def test_buscar_talento(client):
+    company, ana, job = await _company_and_student(client)
+    await client.patch(
+        "/profiles/me",
+        headers=ana,
+        json={"career": "Ingeniería de Sistemas", "skills": ["Flutter", "Python"]},
+    )
+    luis = await make_user(client, "luis@ues.edu.sv", "Luis")
+    await client.patch("/profiles/me", headers=luis, json={"career": "Medicina"})
+
+    assert (await client.get("/company/talent", headers=ana)).status_code == 403
+
+    by_skill = (
+        await client.get("/company/talent?skill=flutter", headers=company)
+    ).json()
+    assert [t["name"] for t in by_skill] == ["Ana Prueba"]
+    by_career = (
+        await client.get("/company/talent?career=medicina", headers=company)
+    ).json()
+    assert [t["name"] for t in by_career] == ["Luis Prueba"]
+    # Las empresas no salen como talento.
+    everyone = (await client.get("/company/talent", headers=company)).json()
+    assert "Empresa SV" not in [t["name"] for t in everyone]

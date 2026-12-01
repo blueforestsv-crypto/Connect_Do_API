@@ -170,6 +170,7 @@ async def list_publications(
     location: str | None = None,
     opportunities_only: bool = False,
     verified_only: bool = False,
+    include_closed: bool = False,
     limit: int = 20,
     offset: int = 0,
 ) -> list[Publication]:
@@ -231,6 +232,10 @@ async def list_publications(
         query = query.where(
             Publication.type.in_(("job", "internship", "social_service", "freelance"))
         )
+        # En Empleos no salen las ofertas cerradas (la empresa sí las ve
+        # pidiendo include_closed).
+        if not include_closed:
+            query = query.where(Publication.closed_at.is_(None))
     if modality:
         query = query.where(Publication.modality == modality)
     if location and location.strip():

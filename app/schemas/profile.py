@@ -5,10 +5,28 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
+def _clean_website(value: str | None) -> str | None:
+    value = (value or "").strip()
+    if not value:
+        return None
+    if not value.lower().startswith(("http://", "https://")):
+        value = "https://" + value
+    if " " in value or "." not in value:
+        raise ValueError("Escribe un sitio web válido (ej.: empresa.com).")
+    return value
+
+
 class ProfileUpdate(BaseModel):
+    @field_validator("company_website")
+    @classmethod
+    def website(cls, value: str | None) -> str | None:
+        return _clean_website(value)
+
     headline: str | None = Field(default=None, max_length=160)
     company_sector: str | None = Field(default=None, max_length=120)
     company_size: str | None = Field(default=None, max_length=30)
+    company_website: str | None = Field(default=None, max_length=300)
+    company_location: str | None = Field(default=None, max_length=120)
     phone: str | None = Field(
         default=None,
         max_length=30,
@@ -82,6 +100,8 @@ class ProfileResponse(BaseModel):
     company_name: str | None = None
     company_sector: str | None = None
     company_size: str | None = None
+    company_website: str | None = None
+    company_location: str | None = None
     is_private: bool
 
     created_at: datetime
@@ -114,10 +134,14 @@ class PublicProfileResponse(BaseModel):
     company_name: str | None = None
     company_sector: str | None = None
     company_size: str | None = None
+    company_website: str | None = None
+    company_location: str | None = None
     followers_count: int = 0
     following_count: int = 0
     is_following: bool = False
     follows_me: bool = False
+    # Empresas: cuántas ofertas tienen abiertas.
+    open_jobs_count: int = 0
     # Permite que cualquiera le escriba (Privacidad).
     accepts_messages: bool = False
     # Experiencia, formación, certificaciones… (ver /profiles/me/entries).

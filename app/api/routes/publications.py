@@ -1,5 +1,7 @@
 import uuid
+from datetime import UTC, datetime
 
+from pydantic import BaseModel
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -154,6 +156,9 @@ async def list_publications_endpoint(
     q: str | None = Query(default=None, max_length=100, description="Buscar"),
     modality: str | None = Query(default=None, max_length=20),
     location: str | None = Query(default=None, max_length=120),
+    include_closed: bool = Query(
+        default=False, description="Incluir ofertas cerradas (para la empresa)"
+    ),
     opportunities: bool = Query(
         default=False, description="Solo empleos, pasantías, servicio social…"
     ),
@@ -175,6 +180,7 @@ async def list_publications_endpoint(
         modality=modality,
         location=location,
         opportunities_only=opportunities,
+        include_closed=include_closed,
         verified_only=verified,
         limit=limit,
         offset=offset,
@@ -492,3 +498,35 @@ async def unlike_comment_endpoint(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "El comentario no existe.")
     count = await set_comment_liked(session, comment, current_user, liked=False)
     return LikeResponse(liked=False, likes_count=count)
+
+
+class CloseOfferIn(BaseModel):
+    closed: bool
+
+
+@router.patch(
+    "/{publication_id}/close",
+    response_model=PublicationResponse,
+    summary="Cerrar o reabrir una oferta de empleo",
+)
+async def close_offer(
+    publication_id: uuid.UUID,
+    data: CloseOfferIn,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> PublicationResponse:
+    publication = await session.get(Publication, publication_id)
+    if publication is None or not publication.is_active:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "La publicación no existe.")
+    if publication.author_id != current_user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo quien la publicó.")
+    if publication.type not in JOB_TYPES:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Solo se cierran empleos y pasantías."
+        )
+    publication.closed_at = datetime.now(UTC) if data.closed else None
+    await session.commit()
+    # Se vuelve a leer con su autor (tras guardar, los datos quedan vencidos).
+    session.expire_all()
+    fresh = await get_publication_by_id(session=session, publication_id=publication_id)
+    return await build_publication_response(session, fresh, current_user.id)

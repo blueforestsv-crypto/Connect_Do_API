@@ -10,7 +10,7 @@ from fastapi import (
     UploadFile,
     status,
 )
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -276,7 +276,16 @@ async def get_public_profile(
         "company_name": profile.company_name if profile else None,
         "company_sector": profile.company_sector if profile else None,
         "company_size": profile.company_size if profile else None,
+        "company_website": profile.company_website if profile else None,
+        "company_location": profile.company_location if profile else None,
+        "open_jobs_count": (
+            await open_jobs_count(session, user.id)
+            if user.account_type == "company"
+            else 0
+        ),
     }
+    # Una empresa no tiene CV ni habilidades que validar.
+    is_company = user.account_type == "company"
 
     if is_private and not show_private:
         return PublicProfileResponse(
@@ -310,8 +319,8 @@ async def get_public_profile(
         academic_cycle=profile.academic_cycle if profile else None,
         bio=profile.bio if profile else None,
         portfolio_url=profile.portfolio_url if profile else None,
-        skills=(profile.skills or []) if profile else [],
-        has_cv=has_cv,
+        skills=[] if is_company else ((profile.skills or []) if profile else []),
+        has_cv=has_cv and not is_company,
         email=user.email if show_private else None,
         phone=(profile.phone if profile else None) if show_private else None,
         is_me=is_me,
@@ -320,7 +329,9 @@ async def get_public_profile(
             EntryOut.model_validate(entry).model_dump(mode="json")
             for entry in await professional_entries(session, user.id)
         ],
-        skill_details=[
+        skill_details=[]
+        if is_company
+        else [
             item.model_dump()
             for item in await skills_with_endorsements(
                 session,
@@ -367,3 +378,19 @@ async def create_cv_link(
         file_name=file_name,
         expires_in=CV_LINK_SECONDS,
     )
+
+
+async def open_jobs_count(session: AsyncSession, user_id: uuid.UUID) -> int:
+    from app.api.routes.professional import JOB_TYPES
+    from app.models.publication import Publication
+
+    return (
+        await session.execute(
+            select(func.count()).where(
+                Publication.author_id == user_id,
+                Publication.type.in_(JOB_TYPES),
+                Publication.is_active.is_(True),
+                Publication.closed_at.is_(None),
+            )
+        )
+    ).scalar_one()

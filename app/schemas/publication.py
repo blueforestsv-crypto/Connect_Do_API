@@ -2,7 +2,14 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
 from app.services import media_service
 
@@ -116,6 +123,13 @@ class PublicationResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     author: PublicationAuthorResponse
+    # Oferta cerrada: ya no recibe postulaciones.
+    closed_at: datetime | None = None
+
+    @computed_field
+    @property
+    def is_closed(self) -> bool:
+        return self.closed_at is not None
 
     # Interacciones, calculadas para el usuario que hace la petición.
     likes_count: int = 0

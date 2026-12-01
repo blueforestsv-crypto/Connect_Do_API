@@ -6,12 +6,13 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.schemas.profile import _clean_website
 from app.api.dependencies import get_current_user
 from app.api.routes.safety import require_admin
 from app.core.rate_limit import rate_limit
@@ -75,6 +76,13 @@ class AccountTypeUpdate(BaseModel):
     company_name: str | None = Field(default=None, min_length=2, max_length=160)
     company_sector: str | None = Field(default=None, max_length=120)
     company_size: str | None = Field(default=None, max_length=30)
+    company_website: str | None = Field(default=None, max_length=300)
+    company_location: str | None = Field(default=None, max_length=120)
+
+    @field_validator("company_website")
+    @classmethod
+    def website(cls, value: str | None) -> str | None:
+        return _clean_website(value)
 
     @model_validator(mode="after")
     def company_needs_name(self) -> "AccountTypeUpdate":
@@ -180,6 +188,8 @@ async def set_account_type(
         profile.company_name = name
         profile.company_sector = (data.company_sector or "").strip() or None
         profile.company_size = (data.company_size or "").strip() or None
+        profile.company_website = data.company_website
+        profile.company_location = (data.company_location or "").strip() or None
         # El nombre de la empresa es el que se ve en el feed y el chat.
         current_user.first_name = name
         current_user.last_name = ""

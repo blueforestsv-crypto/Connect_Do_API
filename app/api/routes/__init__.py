@@ -3,6 +3,7 @@ from app.api.routes.devices import router as devices_router
 from app.api.routes.legal import router as legal_router
 from app.api.routes.media import router as media_router
 from app.api.routes.professional import router as professional_router
+from app.api.routes.company import router as company_router
 from app.api.routes.groups import router as groups_router
 from app.api.routes.privacy import router as privacy_router
 from app.api.routes.realtime import router as realtime_router
@@ -28,6 +29,7 @@ __all__ = [
     "safety_router",
     "realtime_router",
     "groups_router",
+    "company_router",
     "privacy_router",
     "social_router",
     "professional_router",

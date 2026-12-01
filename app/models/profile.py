@@ -83,6 +83,8 @@ class Profile(Base):
     company_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
     company_sector: Mapped[str | None] = mapped_column(String(120), nullable=True)
     company_size: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    company_website: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    company_location: Mapped[str | None] = mapped_column(String(120), nullable=True)
 
     # Titular corto, p. ej. "Estudiante de Sistemas · Flutter".
     headline: Mapped[str | None] = mapped_column(String(160), nullable=True)

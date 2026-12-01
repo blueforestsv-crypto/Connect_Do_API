@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -113,6 +113,18 @@ async def create_application_endpoint(
             detail="No puedes postularte a tu propia publicación.",
         )
 
+    if current_user.account_type == "company":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Las cuentas de empresa no se postulan a empleos.",
+        )
+
+    if publication.closed_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Esta oferta ya cerró.",
+        )
+
     student_result = await session.execute(
         select(User)
         .options(selectinload(User.profile))
@@ -194,10 +206,12 @@ async def list_my_applications_endpoint(
     response_model=list[ApplicationResponse],
 )
 async def list_received_applications_endpoint(
+    publication_id: uuid.UUID | None = None,
+    status_filter: str | None = Query(default=None, alias="status"),
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> list[ApplicationResponse]:
-    result = await session.execute(
+    query = (
         select(Application)
         .options(
             *_RELATIONS,
@@ -205,6 +219,12 @@ async def list_received_applications_endpoint(
         .where(Application.company_id == current_user.id)
         .order_by(Application.created_at.desc())
     )
+    # Filtros para Connect It: por oferta y por estado.
+    if publication_id is not None:
+        query = query.where(Application.publication_id == publication_id)
+    if status_filter:
+        query = query.where(Application.status == status_filter)
+    result = await session.execute(query)
 
     return list(result.scalars().all())
 

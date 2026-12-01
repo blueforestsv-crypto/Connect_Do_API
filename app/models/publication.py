@@ -107,6 +107,12 @@ class Publication(Base):
         index=True,
     )
 
+    # Oferta cerrada por la empresa: sigue visible pero no recibe postulaciones.
+    closed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -124,9 +130,9 @@ class Publication(Base):
         "User",
         back_populates="publications",
     )
-    
+
     applications: Mapped[list["Application"]] = relationship(
-    "Application",
-    back_populates="publication",
-    cascade="all, delete-orphan",
-)
+        "Application",
+        back_populates="publication",
+        cascade="all, delete-orphan",
+    )
