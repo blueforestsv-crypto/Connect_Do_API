@@ -27,7 +27,7 @@ from app.models.professional import (
 from app.models.profile import Profile
 from app.models.publication import Publication
 from app.models.user import User
-from app.services.people_service import get_contact_status
+from app.services.people_service import connections_to_follows, get_contact_status
 from app.services.safety_service import is_blocked
 
 router = APIRouter(tags=["Professional"])
@@ -212,6 +212,8 @@ async def set_account_type(
         if current_user.account_type != "company" or changed_name:
             # Un nombre nuevo se vuelve a revisar.
             current_user.company_verified = False
+        if current_user.account_type != "company":
+            await connections_to_follows(session, current_user.id)
         current_user.account_type = "company"
     else:
         current_user.account_type = "student"

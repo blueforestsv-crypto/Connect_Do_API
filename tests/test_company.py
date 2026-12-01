@@ -223,3 +223,61 @@ async def test_consultar_tipo_de_cuenta_y_verificacion(client):
     assert (await client.get("/auth/account-type", headers=ana)).json()[
         "account_type"
     ] == "student"
+
+
+async def test_empresas_no_se_conectan_solo_se_siguen(client):
+    company, ana, _ = await _company_and_student(client)
+    company_id = await me_id(client, company)
+    ana_id = await me_id(client, ana)
+
+    # Ni la persona a la empresa ni la empresa a la persona.
+    to_company = await client.post(f"/contacts/requests/{company_id}", headers=ana)
+    assert to_company.status_code == 400
+    assert "solo se siguen" in to_company.json()["detail"]
+    from_company = await client.post(f"/contacts/requests/{ana_id}", headers=company)
+    assert from_company.status_code == 400
+
+    # Seguirla sí se puede.
+    followed = await client.post(f"/users/{company_id}/follow", headers=ana)
+    assert followed.status_code in (200, 201, 204)
+
+    # La búsqueda dice que es empresa (la app muestra "Ver página").
+    found = (await client.get("/contacts/users/search?q=Empresa", headers=ana)).json()
+    assert [u["account_type"] for u in found if u["id"] == company_id] == ["company"]
+
+
+async def test_pasar_a_empresa_convierte_contactos_en_seguidores(client):
+    ana = await make_user(client, "ana@ues.edu.sv", "Ana")
+    luis = await make_user(client, "luis@ues.edu.sv", "Luis")
+    eva = await make_user(client, "eva@ues.edu.sv", "Eva")
+    ana_id = await me_id(client, ana)
+
+    # Luis es contacto de Ana; Eva le mandó una solicitud pendiente.
+    sent = await client.post(f"/contacts/requests/{ana_id}", headers=luis)
+    accepted = await client.post(
+        f"/contacts/requests/{sent.json()['id']}/accept", headers=ana
+    )
+    assert accepted.status_code == 200
+    pending = await client.post(f"/contacts/requests/{ana_id}", headers=eva)
+    assert pending.status_code == 201
+
+    # Ana pasa a ser empresa.
+    converted = await client.put(
+        "/auth/account-type",
+        headers=ana,
+        json={"account_type": "company", "company_name": "Ana Studio"},
+    )
+    assert converted.status_code == 200
+
+    # Ya no hay conexión, y los dos la siguen.
+    profile = (await client.get(f"/profiles/{ana_id}", headers=luis)).json()
+    assert profile["contact_status"] in (None, "none")
+    assert profile["is_following"] is True
+    followers = (await client.get(f"/users/{ana_id}/followers", headers=ana)).json()
+    assert len(followers) == 2
+
+    # La solicitud pendiente ya no se puede aceptar.
+    late = await client.post(
+        f"/contacts/requests/{pending.json()['id']}/accept", headers=ana
+    )
+    assert late.status_code in (400, 409)

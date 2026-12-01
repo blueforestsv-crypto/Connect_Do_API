@@ -15,6 +15,8 @@ class ContactUserResponse(BaseModel):
     bio: str | None = None
     portfolio_url: str | None = None
     profile_image_base64: str | None = None
+    account_type: str = "student"
+    company_name: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

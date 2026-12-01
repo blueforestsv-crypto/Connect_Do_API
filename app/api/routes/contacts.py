@@ -5,6 +5,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
+from app.services.people_service import COMPANY_NO_CONNECT, is_company
 from app.core.rate_limit import rate_limit
 from app.services.safety_service import blocked_ids_query, is_blocked
 from app.api.dependencies import get_current_user
@@ -51,6 +52,8 @@ def _build_contact_user(
         bio=profile.bio if profile else None,
         portfolio_url=profile.portfolio_url if profile else None,
         profile_image_base64=profile.profile_image_base64 if profile else None,
+        account_type=user.account_type,
+        company_name=profile.company_name if profile else None,
         contact_status=contact_status,
         request_id=request_id,
     )
@@ -193,6 +196,12 @@ async def send_contact_request(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Usuario receptor no encontrado.",
+        )
+
+    if is_company(current_user) or is_company(receiver):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=COMPANY_NO_CONNECT,
         )
 
     existing_request = await _get_existing_request_between_users(
@@ -373,6 +382,13 @@ async def accept_contact_request(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Esta solicitud ya no está pendiente.",
+        )
+
+    # Por si alguno pasó a ser empresa después de enviar la solicitud.
+    if is_company(contact_request.requester) or is_company(contact_request.receiver):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=COMPANY_NO_CONNECT,
         )
 
     contact_request.status = "accepted"

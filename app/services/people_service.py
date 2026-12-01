@@ -10,8 +10,46 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.models.application import Application
 from app.models.contact_request import ContactRequest
+from app.models.social import Follow
+from app.models.user import User
 
 CV_LINK_SECONDS = 600
+
+COMPANY_NO_CONNECT = "Las empresas son páginas: no se conectan, solo se siguen."
+
+
+def is_company(user: User | None) -> bool:
+    return user is not None and user.account_type == "company"
+
+
+async def connections_to_follows(session: AsyncSession, company_id: uuid.UUID) -> None:
+    """Una cuenta pasa a ser empresa: sus contactos y solicitudes se
+    vuelven seguidores (la otra persona sigue a la empresa) y la conexión
+    se da por terminada. El chat no se pierde: una conversación ya
+    iniciada sigue abierta. No hace commit."""
+    result = await session.execute(
+        select(ContactRequest).where(
+            or_(
+                ContactRequest.requester_id == company_id,
+                ContactRequest.receiver_id == company_id,
+            ),
+            ContactRequest.status.in_(("pending", "accepted")),
+        )
+    )
+    for request in result.scalars().all():
+        other_id = (
+            request.receiver_id
+            if request.requester_id == company_id
+            else request.requester_id
+        )
+        other = await session.get(User, other_id)
+        if not is_company(other):
+            exists = await session.get(Follow, (other_id, company_id))
+            if exists is None:
+                session.add(Follow(follower_id=other_id, followed_id=company_id))
+        request.status = "cancelled"
+
+
 _CV_TOKEN_TYPE = "cv"
 
 
