@@ -98,6 +98,13 @@ class MessageAttachmentResponse(BaseModel):
     updated_at: datetime | None = None
 
 
+EDIT_WINDOW_MINUTES = 15
+
+
+class MessageEdit(BaseModel):
+    content: str = Field(min_length=1, max_length=2000)
+
+
 class LocationUpdate(BaseModel):
     lat: float = Field(ge=-90, le=90)
     lng: float = Field(ge=-180, le=180)
@@ -123,6 +130,7 @@ class MessageResponse(BaseModel):
     # {user_id: emoji}
     reactions: dict[str, str] = {}
     is_deleted: bool = False
+    is_edited: bool = False
 
     sender: ChatUserResponse
     receiver: ChatUserResponse

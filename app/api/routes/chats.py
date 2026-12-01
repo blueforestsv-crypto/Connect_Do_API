@@ -1,12 +1,13 @@
 from typing import Literal
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, case, func, or_, select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
+from app.schemas.chat import EDIT_WINDOW_MINUTES, MessageEdit
 from app.schemas.chat import LocationUpdate, maps_url
 from app.services import media_service
 from app.services.realtime import hub, now_iso
@@ -90,6 +91,7 @@ def _build_message(message: Message, include_images: bool = True) -> MessageResp
         reply_to=reply_preview(message),
         reactions={} if deleted else (message.reactions or {}),
         is_deleted=deleted,
+        is_edited=not deleted and message.edited_at is not None,
         attachment=None
         if deleted
         else (
@@ -818,3 +820,54 @@ async def shared_in_conversation(
         .offset(offset)
     )
     return [_build_message(m, False) for m in result.scalars().unique().all()]
+
+
+def apply_edit(message, content: str, user_id: uuid.UUID) -> str:
+    """Valida y aplica la edición (1 a 1 y grupos). Devuelve el texto limpio."""
+    if message.sender_id != user_id:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Solo puedes editar tus mensajes."
+        )
+    if message.deleted_at is not None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "El mensaje fue eliminado.")
+    if message.attachment_type in ("sticker", "location", "audio") or (
+        message.content or ""
+    ).startswith("[pub:"):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Ese mensaje no se puede editar."
+        )
+    created = message.created_at
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=UTC)
+    if datetime.now(UTC) - created > timedelta(minutes=EDIT_WINDOW_MINUTES):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Solo se puede editar durante {EDIT_WINDOW_MINUTES} minutos.",
+        )
+    text = content.strip()
+    if not text and not message.attachment_type:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "El mensaje no puede quedar vacío."
+        )
+    message.content = text
+    message.edited_at = datetime.now(UTC)
+    return text
+
+
+@router.patch(
+    "/messages/{message_id}",
+    summary="Editar mi mensaje (durante 15 minutos)",
+    dependencies=[Depends(rate_limit("message_edit", 30, 60))],
+)
+async def edit_message(
+    message_id: uuid.UUID,
+    data: MessageEdit,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    message = await _own_conversation_message(session, message_id, current_user)
+    text = apply_edit(message, data.content, current_user.id)
+    await session.commit()
+    event = {"type": "edited", "message_id": str(message.id), "content": text}
+    await hub.send([message.sender_id, message.receiver_id], event)
+    return {"id": str(message.id), "content": text, "is_edited": True}

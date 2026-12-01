@@ -56,6 +56,10 @@ class Message(Base):
     # Reacciones: {user_id: emoji}.
     reactions: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     # "Eliminado para todos".
+    # Editado por quien lo envió (dentro de los primeros 15 minutos).
+    edited_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     deleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

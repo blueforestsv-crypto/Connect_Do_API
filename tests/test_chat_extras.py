@@ -199,3 +199,84 @@ async def test_archivos_enlaces_y_documentos(client):
         await client.get(f"/groups/{group['id']}/media?kind=files", headers=ana)
     ).json()
     assert [m["attachment"]["name"] for m in in_group] == ["g.pdf"]
+
+
+# Editar mensajes --------------------------------------------------------------
+def test_editar_tiene_plazo_y_reglas():
+    import uuid
+    from datetime import UTC, datetime, timedelta
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from app.api.routes.chats import apply_edit
+
+    me = uuid.uuid4()
+
+    def msg(**extra):
+        base = {
+            "sender_id": me,
+            "deleted_at": None,
+            "attachment_type": None,
+            "content": "hola",
+            "created_at": datetime.now(UTC),
+            "edited_at": None,
+        }
+        return SimpleNamespace(**{**base, **extra})
+
+    ok = msg()
+    assert apply_edit(ok, " hola de nuevo ", me) == "hola de nuevo"
+    assert ok.edited_at is not None
+
+    for bad, user in [
+        (msg(created_at=datetime.now(UTC) - timedelta(minutes=16)), me),
+        (msg(), uuid.uuid4()),
+        (msg(attachment_type="sticker"), me),
+        (msg(content="[pub:x] y"), me),
+        (msg(deleted_at=datetime.now(UTC)), me),
+    ]:
+        with pytest.raises(HTTPException):
+            apply_edit(bad, "nuevo", user)
+    # Una foto puede quedarse sin texto (se borra el pie de foto).
+    assert apply_edit(msg(attachment_type="image"), "  ", me) == ""
+
+
+async def test_editar_mensaje(client):
+    ana, ana_id, luis, luis_id = await _contacts(client)
+    sent = await client.post(
+        f"/chats/{luis_id}/messages", headers=ana, json={"content": "Nos vemos a las 3"}
+    )
+    message_id = sent.json()["id"]
+
+    other = await client.patch(
+        f"/chats/messages/{message_id}", headers=luis, json={"content": "x"}
+    )
+    assert other.status_code == 403
+    edited = await client.patch(
+        f"/chats/messages/{message_id}",
+        headers=ana,
+        json={"content": "Nos vemos a las 4"},
+    )
+    assert edited.status_code == 200, edited.text
+
+    shown = (await client.get(f"/chats/{ana_id}/messages", headers=luis)).json()
+    last = next(m for m in shown if m["id"] == message_id)
+    assert last["content"] == "Nos vemos a las 4"
+    assert last["is_edited"] is True
+
+    group = (
+        await client.post(
+            "/groups", headers=ana, json={"name": "G", "member_ids": [luis_id]}
+        )
+    ).json()
+    in_group = await client.post(
+        f"/groups/{group['id']}/messages", headers=luis, json={"content": "hola"}
+    )
+    changed = await client.patch(
+        f"/groups/messages/{in_group.json()['id']}",
+        headers=luis,
+        json={"content": "hola a todos"},
+    )
+    assert changed.json()["content"] == "hola a todos"
+    messages = (await client.get(f"/groups/{group['id']}/messages", headers=ana)).json()
+    assert any(m["is_edited"] and m["content"] == "hola a todos" for m in messages)

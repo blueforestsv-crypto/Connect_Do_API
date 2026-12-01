@@ -9,6 +9,8 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.schemas.chat import MessageEdit
+from app.api.routes.chats import apply_edit
 from app.api.routes.chats import SharedKind, shared_filter
 from app.schemas.chat import LocationUpdate
 from app.api.routes.chats import apply_live_location
@@ -71,6 +73,7 @@ class GroupMessageOut(BaseModel):
     reply_to: GroupReply | None = None
     reactions: dict[str, str] = {}
     is_deleted: bool = False
+    is_edited: bool = False
     created_at: datetime
 
 
@@ -141,6 +144,7 @@ def _message_out(message: GroupMessage, replies: dict | None = None) -> GroupMes
         reply_to=reply,
         reactions={} if deleted else (message.reactions or {}),
         is_deleted=deleted,
+        is_edited=not deleted and message.edited_at is not None,
         created_at=message.created_at,
     )
 
@@ -736,3 +740,32 @@ async def group_shared(
         .offset(offset)
     )
     return [_message_out(m) for m in rows.scalars().all()]
+
+
+@router.patch(
+    "/messages/{message_id}",
+    dependencies=[Depends(rate_limit("message_edit", 30, 60))],
+)
+async def edit_group_message(
+    message_id: uuid.UUID,
+    data: MessageEdit,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    message = await _own_group_message(session, message_id, current_user)
+    if message.kind != "user":
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Ese mensaje no se puede editar."
+        )
+    text = apply_edit(message, data.content, current_user.id)
+    await session.commit()
+    await hub.send(
+        await _member_ids(session, message.group_id),
+        {
+            "type": "edited",
+            "group_id": str(message.group_id),
+            "message_id": str(message.id),
+            "content": text,
+        },
+    )
+    return {"id": str(message.id), "content": text, "is_edited": True}
