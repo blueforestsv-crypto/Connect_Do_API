@@ -395,7 +395,10 @@ async def contact_application_student_endpoint(
 
     session.add(notification)
 
-    application.status = "contacted"
+    # Solo avanza: escribirle a alguien en entrevista o seleccionado no lo
+    # devuelve a "contactado".
+    if application.status in ("new", "reviewed"):
+        application.status = "contacted"
 
     await session.commit()
 

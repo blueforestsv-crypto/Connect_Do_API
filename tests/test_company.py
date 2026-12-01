@@ -157,3 +157,69 @@ async def test_buscar_talento(client):
     # Las empresas no salen como talento.
     everyone = (await client.get("/company/talent", headers=company)).json()
     assert "Empresa SV" not in [t["name"] for t in everyone]
+
+
+async def test_contactar_no_retrocede_la_etapa(client):
+    company, ana, job = await _company_and_student(client)
+    application = (
+        await client.post("/applications", headers=ana, json={"publication_id": job})
+    ).json()
+
+    await client.post(
+        f"/applications/{application['id']}/contact",
+        headers=company,
+        json={"content": "Hola Ana"},
+    )
+    received = (await client.get("/applications/received", headers=company)).json()
+    assert received[0]["status"] == "contacted"
+
+    await client.patch(
+        f"/applications/{application['id']}",
+        headers=company,
+        json={"status": "interview"},
+    )
+    await client.post(
+        f"/applications/{application['id']}/contact",
+        headers=company,
+        json={"content": "Te esperamos el lunes"},
+    )
+    received = (await client.get("/applications/received", headers=company)).json()
+    assert received[0]["status"] == "interview"
+
+
+async def test_consultar_tipo_de_cuenta_y_verificacion(client):
+    company, ana, job = await _company_and_student(client)
+    before = (await client.get("/auth/account-type", headers=company)).json()
+    assert before == {
+        "account_type": "company",
+        "company_verified": False,
+        "verification_requested": False,
+    }
+    # Pide descripción, sitio web y logo.
+    incomplete = await client.post("/companies/verification-request", headers=company)
+    assert incomplete.status_code == 400
+    assert "sitio web" in incomplete.json()["detail"]
+    await client.put(
+        "/auth/account-type",
+        headers=company,
+        json={
+            "account_type": "company",
+            "company_name": "Empresa SV",
+            "company_website": "empresa.com",
+        },
+    )
+    await client.patch(
+        "/profiles/me",
+        headers=company,
+        json={
+            "bio": "Hacemos software",
+            "profile_image_base64": "https://res.cloudinary.com/x/logo.png",
+        },
+    )
+    ok = await client.post("/companies/verification-request", headers=company)
+    assert ok.status_code == 200, ok.text
+    after = (await client.get("/auth/account-type", headers=company)).json()
+    assert after["verification_requested"] is True
+    assert (await client.get("/auth/account-type", headers=ana)).json()[
+        "account_type"
+    ] == "student"

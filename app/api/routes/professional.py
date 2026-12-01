@@ -170,6 +170,22 @@ async def _profile(session: AsyncSession, user_id: uuid.UUID) -> Profile:
     return profile
 
 
+@router.get(
+    "/auth/account-type",
+    response_model=AccountTypeOut,
+    summary="Mi tipo de cuenta y si pedí la verificación",
+)
+async def get_account_type(
+    current_user: User = Depends(get_current_user),
+) -> AccountTypeOut:
+    return AccountTypeOut(
+        account_type=current_user.account_type,
+        company_verified=current_user.company_verified,
+        verification_requested=current_user.company_verification_requested_at
+        is not None,
+    )
+
+
 @router.put(
     "/auth/account-type",
     response_model=AccountTypeOut,
@@ -229,7 +245,8 @@ async def request_verification(
         label
         for label, value in (
             ("descripción", profile.bio),
-            ("sitio web", profile.portfolio_url),
+            # Antes el sitio se guardaba en portfolio_url; ahora en company_website.
+            ("sitio web", profile.company_website or profile.portfolio_url),
             ("logo", profile.profile_image_base64),
         )
         if not (value or "").strip()
@@ -270,7 +287,11 @@ async def admin_companies(
             or user.first_name,
             email=user.email,
             company_sector=user.profile.company_sector if user.profile else None,
-            website=user.profile.portfolio_url if user.profile else None,
+            website=(
+                (user.profile.company_website or user.profile.portfolio_url)
+                if user.profile
+                else None
+            ),
             requested_at=user.company_verification_requested_at,
             verified=user.company_verified,
         )
