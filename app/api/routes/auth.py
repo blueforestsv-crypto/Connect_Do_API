@@ -12,6 +12,8 @@ from app.schemas.auth import (
     AccessTokenResponse,
     GoogleAuthRequest,
     GoogleAuthResponse,
+    HuaweiAuthRequest,
+    HuaweiAuthResponse,
     LoginRequest,
     LogoutRequest,
     RefreshTokenRequest,
@@ -33,6 +35,13 @@ from app.services.user_service import (
     get_user_by_email,
     get_user_by_id,
     get_or_create_google_user,
+    get_or_create_huawei_user,
+    HuaweiEmailRequired,
+    HuaweiEmailTaken,
+)
+from app.services.huawei_auth_service import (
+    HuaweiAuthError,
+    verify_huawei_id_token,
 )
 from app.services.google_auth_service import (
     GoogleAuthError,
@@ -186,6 +195,86 @@ async def google_auth(
         access_token=access_token,
         refresh_token=refresh_token,
         is_new_user=created,
+    )
+
+
+# =====================================================
+# INICIAR SESIÓN / REGISTRARSE CON HUAWEI ID
+# =====================================================
+HUAWEI_EMAIL_REQUIRED = "HUAWEI_EMAIL_REQUIRED"
+
+
+@router.post(
+    "/huawei",
+    response_model=HuaweiAuthResponse,
+    summary="Iniciar sesión o registrarse con HUAWEI ID",
+    dependencies=[Depends(rate_limit("huawei", 20, 60))],
+)
+async def huawei_auth(
+    request_data: HuaweiAuthRequest,
+    background_tasks: BackgroundTasks,
+    session: AsyncSession = Depends(get_db_session),
+    x_device_name: str | None = Header(default=None, max_length=80),
+) -> HuaweiAuthResponse:
+    try:
+        identity = await verify_huawei_id_token(request_data.id_token)
+    except HuaweiAuthError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=str(exc),
+        ) from None
+
+    try:
+        user, created = await get_or_create_huawei_user(
+            session=session,
+            identity=identity,
+            typed_email=str(request_data.email) if request_data.email else None,
+        )
+    except HuaweiEmailRequired:
+        # 428: la app pide el correo y repite la llamada con "email".
+        raise HTTPException(
+            status_code=status.HTTP_428_PRECONDITION_REQUIRED,
+            detail=HUAWEI_EMAIL_REQUIRED,
+        ) from None
+    except HuaweiEmailTaken:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Ya existe una cuenta con ese correo. Entra con tu correo y contraseña."
+            ),
+        ) from None
+
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="La cuenta está desactivada.",
+        )
+
+    if request_data.accept_terms and user.terms_accepted_at is None:
+        user.terms_accepted_at = datetime.now(UTC)
+        await session.commit()
+
+    # Correo escrito a mano: se manda el código como en el registro normal.
+    if created and not user.is_verified:
+        code = await create_email_verification_code(session=session, user=user)
+        background_tasks.add_task(
+            send_verification_email,
+            recipient=user.email,
+            code=code,
+        )
+
+    access_token = create_access_token(subject=str(user.id))
+    refresh_token = await create_user_refresh_token(
+        session=session,
+        user_id=user.id,
+        device_name=x_device_name,
+    )
+
+    return HuaweiAuthResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        is_new_user=created,
+        needs_email_verification=not user.is_verified,
     )
 
 

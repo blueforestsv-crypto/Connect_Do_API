@@ -49,6 +49,14 @@ class User(Base):
         nullable=True,
     )
 
+    # "sub" de HUAWEI ID (por app): identifica la cuenta de Huawei.
+    huawei_sub: Mapped[str | None] = mapped_column(
+        String(255),
+        unique=True,
+        index=True,
+        nullable=True,
+    )
+
     first_name: Mapped[str] = mapped_column(
         String(100),
         nullable=False,

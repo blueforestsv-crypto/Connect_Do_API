@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     # como serverClientId. Vacío = inicio con Google deshabilitado.
     google_client_ids: str = ""
 
+    # HUAWEI ID (teléfonos Huawei sin servicios de Google): App ID(s) de
+    # AppGallery Connect aceptados como "aud". Vacío = deshabilitado.
+    huawei_client_ids: str = ""
+
     # Notificaciones push (Firebase Cloud Messaging). Pega aquí el JSON
     # completo de la cuenta de servicio de Firebase (una sola línea).
     # Vacío = push deshabilitado; las notificaciones siguen en la app.
@@ -85,6 +89,10 @@ class Settings(BaseSettings):
     @property
     def google_client_ids_list(self) -> list[str]:
         return [cid.strip() for cid in self.google_client_ids.split(",") if cid.strip()]
+
+    @property
+    def huawei_client_ids_list(self) -> list[str]:
+        return [cid.strip() for cid in self.huawei_client_ids.split(",") if cid.strip()]
 
     @property
     def cors_origins_list(self) -> list[str]:
