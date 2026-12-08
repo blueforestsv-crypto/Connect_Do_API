@@ -57,6 +57,20 @@ class ApplicationCompanyResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class ApplicationInterviewResponse(BaseModel):
+    # proposed | confirmed | declined | cancelled
+    status: str
+    slots: list[datetime]
+    starts_at: datetime | None
+    duration_minutes: int
+    mode: str
+    place: str | None
+    note: str | None
+    reply: str | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class ApplicationResponse(BaseModel):
     id: uuid.UUID
     publication_id: uuid.UUID
@@ -77,6 +91,7 @@ class ApplicationResponse(BaseModel):
     publication: ApplicationPublicationResponse | None = None
     student: ApplicationStudentResponse | None = None
     company: ApplicationCompanyResponse | None = None
+    interview: ApplicationInterviewResponse | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

@@ -17,6 +17,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base
 
 if TYPE_CHECKING:
+    from app.models.interview import Interview
     from app.models.publication import Publication
     from app.models.user import User
 
@@ -125,6 +126,12 @@ class Application(Base):
     publication: Mapped["Publication"] = relationship(
         "Publication",
         back_populates="applications",
+    )
+
+    interview: Mapped["Interview | None"] = relationship(
+        "Interview",
+        uselist=False,
+        viewonly=True,
     )
 
     student: Mapped["User"] = relationship(

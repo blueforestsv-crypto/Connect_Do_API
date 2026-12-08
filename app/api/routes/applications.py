@@ -10,6 +10,7 @@ from sqlalchemy.orm import selectinload
 from app.api.dependencies import get_current_user
 from app.db.session import get_db_session
 from app.models.application import Application
+from app.models.interview import Interview
 from app.models.message import Message
 from app.models.notification import Notification
 from app.models.publication import Publication
@@ -29,6 +30,7 @@ _RELATIONS = (
     selectinload(Application.publication),
     selectinload(Application.student).selectinload(User.profile),
     selectinload(Application.company),
+    selectinload(Application.interview),
 )
 
 # Texto que recibe el estudiante cuando la empresa cambia su estado.
@@ -312,6 +314,13 @@ async def update_application_status_endpoint(
     application.status = application_data.status
     mark_answered(application)
 
+    if application_data.status == "rejected":
+        # Descartar a alguien libera la hora que tenía apartada.
+        interview = await session.get(Interview, application.id)
+        if interview is not None and interview.status in ("proposed", "confirmed"):
+            interview.status = "cancelled"
+            interview.starts_at = None
+
     notice = _STATUS_NOTICES.get(application_data.status)
     if changed and notice:
         publication = await session.get(Publication, application.publication_id)
@@ -450,6 +459,21 @@ async def withdraw_application_endpoint(
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
             "Ya fuiste seleccionado; habla con la empresa para retirarte.",
+        )
+
+    interview = await session.get(Interview, application.id)
+    if interview is not None and interview.status in ("proposed", "confirmed"):
+        session.add(
+            Notification(
+                user_id=application.company_id,
+                type="application_new",
+                title="Entrevista",
+                message=f"{_get_full_name(current_user)} retiró su postulación; "
+                "la entrevista queda cancelada.",
+                related_user_id=current_user.id,
+                related_publication_id=application.publication_id,
+                is_read=False,
+            )
         )
 
     await session.delete(application)
