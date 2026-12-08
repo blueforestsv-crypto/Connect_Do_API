@@ -65,6 +65,8 @@ class DashboardTotals(BaseModel):
     profile_views_7_days: int = 0
     # Sin responder y con el plazo vencido.
     overdue: int = 0
+    # Retos con el plazo terminado que esperan ganadores.
+    challenges_to_judge: int = 0
     by_status: dict[str, int] = {}
 
 
@@ -172,6 +174,17 @@ async def company_dashboard(
             new_last_7_days=new_week,
             profile_views_7_days=views_week,
             overdue=await overdue_count(session, company.id),
+            challenges_to_judge=(
+                await session.execute(
+                    select(func.count()).where(
+                        Publication.author_id == company.id,
+                        Publication.type == "challenge",
+                        Publication.is_active.is_(True),
+                        Publication.closed_at.is_(None),
+                        Publication.deadline_at < datetime.now(UTC),
+                    )
+                )
+            ).scalar_one(),
             by_status=by_status,
         ),
         offers=[

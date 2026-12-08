@@ -46,6 +46,9 @@ class ChallengeSubmission(Base):
     text: Mapped[str] = mapped_column(Text, nullable=False)
     link: Mapped[str | None] = mapped_column(String(500), nullable=True)
     media_items: Mapped[list[dict] | None] = mapped_column(JSONB, nullable=True)
+    # Montón en que lo puso la empresa al revisar: finalist | maybe | no.
+    # Es privado: el estudiante nunca lo ve.
+    pile: Mapped[str | None] = mapped_column(String(10), nullable=True)
     is_winner: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false", nullable=False
     )

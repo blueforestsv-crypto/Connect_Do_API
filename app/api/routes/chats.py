@@ -18,6 +18,8 @@ from app.db.session import get_db_session
 from app.models.contact_request import ContactRequest
 from app.models.message import Message
 from app.models.profile import Profile
+from app.models.challenge import ChallengeSubmission
+from app.models.publication import Publication
 from app.models.user import User
 from app.services import push_service
 from app.schemas.chat import (
@@ -216,7 +218,22 @@ async def _can_chat(
 
     # Si la otra persona permite que cualquiera le escriba.
     other = await session.get(User, user_b_id)
-    return other is not None and other.message_privacy == "everyone"
+    if other is None:
+        return False
+    if other.message_privacy == "everyone":
+        return True
+
+    # Una empresa puede escribir a quien participó en uno de sus retos.
+    participated = await session.execute(
+        select(ChallengeSubmission.id)
+        .join(Publication, Publication.id == ChallengeSubmission.publication_id)
+        .where(
+            Publication.author_id == user_a_id,
+            ChallengeSubmission.student_id == user_b_id,
+        )
+        .limit(1)
+    )
+    return participated.first() is not None
 
 
 async def _get_contact_or_404(

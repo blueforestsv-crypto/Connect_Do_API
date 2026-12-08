@@ -7,11 +7,12 @@ terminar, la empresa elige hasta 3 ganadores y ellos reciben una insignia.
 
 import uuid
 from datetime import UTC, datetime
+from typing import Literal
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -94,6 +95,16 @@ class SubmissionOut(BaseModel):
     updated_at: datetime
 
 
+class ReceivedSubmissionOut(SubmissionOut):
+    """Como lo ve la empresa: con el montón en que lo clasificó."""
+
+    pile: str | None = None
+
+
+class PileIn(BaseModel):
+    pile: Literal["finalist", "maybe", "no"] | None
+
+
 class ChallengeOut(BaseModel):
     publication: PublicationResponse
     my_submission: SubmissionOut | None = None
@@ -121,6 +132,10 @@ def _out(submission: ChallengeSubmission) -> SubmissionOut:
         is_winner=submission.is_winner,
         updated_at=submission.updated_at,
     )
+
+
+def _received(submission: ChallengeSubmission) -> ReceivedSubmissionOut:
+    return ReceivedSubmissionOut(**_out(submission).model_dump(), pile=submission.pile)
 
 
 # =====================================================
@@ -221,21 +236,56 @@ async def get_challenge(
 
 @router.get(
     "/{challenge_id}/submissions",
-    response_model=list[SubmissionOut],
+    response_model=list[ReceivedSubmissionOut],
     summary="Trabajos recibidos (solo la empresa)",
 )
 async def list_submissions(
     challenge_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
-) -> list[SubmissionOut]:
+) -> list[ReceivedSubmissionOut]:
     publication = await _my_challenge(session, challenge_id, current_user)
     result = await session.execute(
         _submissions(publication.id).where(
             ChallengeSubmission.student_id.not_in(blocked_ids_query(current_user.id))
         )
     )
-    return [_out(item) for item in result.scalars().all()]
+    return [_received(item) for item in result.scalars().all()]
+
+
+@router.patch(
+    "/{challenge_id}/submissions/{submission_id}",
+    response_model=ReceivedSubmissionOut,
+    summary="Clasificar un trabajo (privado de la empresa)",
+)
+async def classify_submission(
+    challenge_id: uuid.UUID,
+    submission_id: uuid.UUID,
+    data: PileIn,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> ReceivedSubmissionOut:
+    publication = await _my_challenge(session, challenge_id, current_user)
+    if publication.closed_at is not None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Este reto ya terminó.")
+    result = await session.execute(
+        update(ChallengeSubmission)
+        .where(
+            ChallengeSubmission.id == submission_id,
+            ChallengeSubmission.publication_id == publication.id,
+        )
+        # Clasificar no cambia la fecha del trabajo.
+        .values(pile=data.pile, updated_at=ChallengeSubmission.updated_at)
+        .returning(ChallengeSubmission.student_id)
+    )
+    student_id = result.scalar_one_or_none()
+    if student_id is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ese trabajo ya no está.")
+    await session.commit()
+    submission = await _submission_of(session, publication.id, student_id)
+    if submission is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ese trabajo ya no está.")
+    return _received(submission)
 
 
 # =====================================================
@@ -286,6 +336,8 @@ async def save_submission(
         submission.text = data.text
         submission.link = data.link
         submission.media_items = media
+        # Cambió: la empresa debe volver a verlo.
+        submission.pile = None
 
     await session.commit()
     await media_service.destroy(media_service.owned(unused, current_user.id))

@@ -229,3 +229,69 @@ async def test_reto_desierto(client):
     )
     assert done.status_code == 200
     assert done.json()["winners"] == []
+
+
+async def test_clasificar_trabajos(client):
+    company = await _company(client)
+    other = await _company(client, "otra@empresa.com")
+    ana = await make_user(client, "ana@ues.edu.sv", "Ana")
+    challenge = await _challenge(client, company)
+    url = f"/challenges/{challenge}"
+    work = (await _send(client, ana, challenge)).json()["id"]
+
+    async def classify(who, pile, submission=work):
+        return await client.patch(
+            f"{url}/submissions/{submission}", headers=who, json={"pile": pile}
+        )
+
+    async def pile():
+        return (await client.get(f"{url}/submissions", headers=company)).json()[0][
+            "pile"
+        ]
+
+    assert await pile() is None
+    assert (await classify(company, "finalist")).json()["pile"] == "finalist"
+    assert await pile() == "finalist"
+    for nosy in (ana, other):
+        assert (await classify(nosy, "no")).status_code == 403
+    assert (await classify(company, "genial")).status_code == 422
+    missing = await classify(company, "no", str(uuid.uuid4()))
+    assert missing.status_code == 404
+
+    # El estudiante no se entera de cómo lo clasificaron.
+    detail = (await client.get(url, headers=ana)).json()
+    assert "pile" not in detail["my_submission"]
+    # Si lo corrige, vuelve a quedar sin revisar.
+    assert "pile" not in (await _send(client, ana, challenge)).json()
+    assert await pile() is None
+
+    # Aviso en el panel y cierre.
+    async def to_judge():
+        dashboard = await client.get("/company/dashboard", headers=company)
+        return dashboard.json()["totals"]["challenges_to_judge"]
+
+    assert await to_judge() == 0
+    await _end(challenge)
+    assert await to_judge() == 1
+    await client.post(f"{url}/finish", headers=company, json={"winner_ids": [work]})
+    assert await to_judge() == 0
+    assert (await classify(company, "no")).status_code == 400
+
+
+async def test_la_empresa_puede_escribir_a_quien_participa(client):
+    company = await _company(client)
+    other = await _company(client, "otra@empresa.com")
+    ana = await make_user(client, "ana@ues.edu.sv", "Ana")
+    challenge = await _challenge(client, company)
+    ana_id = await me_id(client, ana)
+
+    async def write(who):
+        response = await client.post(
+            f"/chats/{ana_id}/messages", headers=who, json={"content": "¡Nos gustó!"}
+        )
+        return response.status_code
+
+    assert await write(company) == 403
+    await _send(client, ana, challenge)
+    assert await write(other) == 403
+    assert await write(company) in (200, 201)
