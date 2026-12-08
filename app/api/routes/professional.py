@@ -204,8 +204,11 @@ async def set_account_type(
         profile.company_name = name
         profile.company_sector = (data.company_sector or "").strip() or None
         profile.company_size = (data.company_size or "").strip() or None
-        profile.company_website = data.company_website
-        profile.company_location = (data.company_location or "").strip() or None
+        # Las versiones viejas de la app no mandan estos dos: no se borran.
+        if "company_website" in data.model_fields_set:
+            profile.company_website = data.company_website
+        if "company_location" in data.model_fields_set:
+            profile.company_location = (data.company_location or "").strip() or None
         # El nombre de la empresa es el que se ve en el feed y el chat.
         current_user.first_name = name
         current_user.last_name = ""

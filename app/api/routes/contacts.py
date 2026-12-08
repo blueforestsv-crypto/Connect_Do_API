@@ -95,6 +95,7 @@ async def _get_existing_request_between_users(
 async def search_users(
     q: str = Query(default="", max_length=100),
     limit: int = Query(default=20, ge=1, le=50),
+    people_only: bool = Query(default=False, description="Sin empresas"),
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> list[ContactUserWithStatusResponse]:
@@ -112,6 +113,9 @@ async def search_users(
         .order_by(User.first_name, User.last_name)
         .limit(limit)
     )
+
+    if people_only:
+        stmt = stmt.where(User.account_type != "company")
 
     if clean_query:
         like_query = f"%{clean_query}%"

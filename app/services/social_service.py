@@ -72,6 +72,14 @@ async def follow_counts(
             select(func.count()).select_from(Follow).where(Follow.follower_id == user_id)
         )
     ).scalar_one()
+    following_companies = (
+        await session.execute(
+            select(func.count())
+            .select_from(Follow)
+            .join(User, User.id == Follow.followed_id)
+            .where(Follow.follower_id == user_id, User.account_type == "company")
+        )
+    ).scalar_one()
     is_following = False
     follows_me = False
     if viewer_id != user_id:
@@ -95,6 +103,7 @@ async def follow_counts(
     return {
         "followers_count": followers,
         "following_count": following,
+        "following_companies_count": following_companies,
         "is_following": is_following,
         "follows_me": follows_me,
     }

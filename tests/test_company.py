@@ -281,3 +281,56 @@ async def test_pasar_a_empresa_convierte_contactos_en_seguidores(client):
         f"/contacts/requests/{pending.json()['id']}/accept", headers=ana
     )
     assert late.status_code in (400, 409)
+
+
+async def test_empresas_separadas_de_las_personas(client):
+    company, ana, _ = await _company_and_student(client)
+    luis = await make_user(client, "luis@ues.edu.sv", "Luis")
+    company_id, luis_id = await me_id(client, company), await me_id(client, luis)
+    ana_id = await me_id(client, ana)
+    for target in (company_id, luis_id):
+        await client.post(f"/users/{target}/follow", headers=ana)
+
+    async def ids(path):
+        response = await client.get(path, headers=ana)
+        assert response.status_code == 200, response.text
+        return [person["id"] for person in response.json()]
+
+    base = f"/users/{ana_id}/following"
+    assert set(await ids(base)) == {company_id, luis_id}
+    assert await ids(f"{base}?kind=people") == [luis_id]
+    assert await ids(f"{base}?kind=companies") == [company_id]
+
+    profile = (await client.get(f"/profiles/{ana_id}", headers=ana)).json()
+    assert profile["following_count"] == 2
+    assert profile["following_companies_count"] == 1
+
+    # El buscador de personas no trae empresas; /companies solo trae empresas.
+    people = await ids("/contacts/users/search?people_only=true")
+    assert luis_id in people and company_id not in people
+    pages = (await client.get("/companies", headers=ana)).json()
+    assert [(p["id"], p["is_following"]) for p in pages] == [(company_id, True)]
+    assert await ids("/companies?q=no-existe") == []
+    # Quien no sigue a nadie también puede verlas.
+    assert len((await client.get("/companies", headers=luis)).json()) == 1
+
+
+async def test_app_vieja_no_borra_el_sitio_web(client):
+    company = await make_user(client, "rrhh@techsv.com", "Empresa")
+    base = {"account_type": "company", "company_name": "Tech SV"}
+    await client.put(
+        "/auth/account-type",
+        headers=company,
+        json={**base, "company_website": "techsv.com", "company_location": "SS"},
+    )
+    await client.put("/auth/account-type", headers=company, json=base)
+    profile = (await client.get("/profiles/me", headers=company)).json()
+    assert profile["company_website"] == "https://techsv.com"
+    assert profile["company_location"] == "SS"
+
+    # Mandarlo vacío sí lo borra.
+    await client.put(
+        "/auth/account-type", headers=company, json={**base, "company_website": ""}
+    )
+    profile = (await client.get("/profiles/me", headers=company)).json()
+    assert not profile["company_website"]

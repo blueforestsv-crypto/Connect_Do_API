@@ -137,7 +137,9 @@ class PublicProfileResponse(BaseModel):
     company_website: str | None = None
     company_location: str | None = None
     followers_count: int = 0
+    # Total; following_companies_count dice cuántos de esos son empresas.
     following_count: int = 0
+    following_companies_count: int = 0
     is_following: bool = False
     follows_me: bool = False
     # Empresas: cuántas ofertas tienen abiertas.

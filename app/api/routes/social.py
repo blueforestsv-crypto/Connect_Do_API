@@ -1,6 +1,7 @@
 """Seguir, Explorar, sugerencias e historias destacadas."""
 
 import uuid
+from typing import Literal
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -84,10 +85,15 @@ class ExploreOut(BaseModel):
 
 def _person(user: User, following: set[uuid.UUID], reason: str | None = None):
     profile = user.profile
+    headline = profile.headline if profile else None
+    if profile and user.account_type == "company" and not headline:
+        # "Tecnología · San Salvador"
+        parts = [profile.company_sector, profile.company_location]
+        headline = " · ".join(p for p in parts if p) or None
     return PersonCard(
         id=user.id,
         name=f"{user.first_name} {user.last_name}".strip(),
-        headline=profile.headline if profile else None,
+        headline=headline,
         career=profile.career if profile else None,
         university=profile.university if profile else None,
         profile_image_base64=profile.profile_image_base64 if profile else None,
@@ -167,6 +173,7 @@ async def _follow_list(
     user_id: uuid.UUID,
     viewer: User,
     followers: bool,
+    kind: str | None = None,
 ) -> list[PersonCard]:
     target = await session.get(User, user_id)
     if target is None or await is_blocked(session, viewer.id, user_id):
@@ -182,7 +189,7 @@ async def _follow_list(
 
     join_col = Follow.follower_id if followers else Follow.followed_id
     where_col = Follow.followed_id if followers else Follow.follower_id
-    result = await session.execute(
+    query = (
         select(User)
         .join(Follow, join_col == User.id)
         .options(selectinload(User.profile))
@@ -194,6 +201,11 @@ async def _follow_list(
         .order_by(Follow.created_at.desc())
         .limit(200)
     )
+    if kind == "companies":
+        query = query.where(User.account_type == "company")
+    elif kind == "people":
+        query = query.where(User.account_type != "company")
+    result = await session.execute(query)
     following = await _my_following(session, viewer.id)
     return [_person(user, following) for user in result.scalars().all()]
 
@@ -201,19 +213,65 @@ async def _follow_list(
 @router.get("/users/{user_id}/followers", response_model=list[PersonCard])
 async def followers(
     user_id: uuid.UUID,
+    kind: Literal["people", "companies"] | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> list[PersonCard]:
-    return await _follow_list(session, user_id, current_user, followers=True)
+    return await _follow_list(session, user_id, current_user, followers=True, kind=kind)
 
 
 @router.get("/users/{user_id}/following", response_model=list[PersonCard])
 async def following(
     user_id: uuid.UUID,
+    kind: Literal["people", "companies"] | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> list[PersonCard]:
-    return await _follow_list(session, user_id, current_user, followers=False)
+    return await _follow_list(
+        session, user_id, current_user, followers=False, kind=kind
+    )
+
+
+@router.get(
+    "/companies",
+    response_model=list[PersonCard],
+    summary="Páginas de empresas: primero las que sigo",
+)
+async def companies(
+    q: str = Query(default="", max_length=100),
+    limit: int = Query(default=50, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[PersonCard]:
+    following = await _my_following(session, current_user.id)
+    query = (
+        select(User)
+        .outerjoin(Profile, Profile.user_id == User.id)
+        .options(selectinload(User.profile))
+        .where(
+            User.account_type == "company",
+            User.id != current_user.id,
+            User.is_active.is_(True),
+            User.id.not_in(blocked_ids_query(current_user.id)),
+        )
+        .order_by(
+            User.id.in_(following).desc(),
+            User.company_verified.desc(),
+            User.first_name,
+        )
+        .limit(limit)
+    )
+    if text := q.strip():
+        like = f"%{text}%"
+        query = query.where(
+            or_(
+                User.first_name.ilike(like),
+                Profile.company_sector.ilike(like),
+                Profile.company_location.ilike(like),
+            )
+        )
+    result = await session.execute(query)
+    return [_person(user, following) for user in result.scalars().all()]
 
 
 # =====================================================
@@ -259,6 +317,8 @@ async def suggestions(
             User.id.not_in(blocked_ids_query(user.id)),
             User.id.not_in(contacts),
             User.id.not_in(following or [uuid.uuid4()]),
+            # Las empresas van aparte (GET /companies).
+            User.account_type != "company",
             or_(*affinity),
         )
         .order_by(User.created_at.desc())
