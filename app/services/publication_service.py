@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +14,7 @@ from app.models.publication_interaction import PublicationSave
 from app.models.user import User
 from app.schemas.publication import (
     OPPORTUNITY_TYPES,
+    SKILL_TYPES,
     PublicationCreate,
     PublicationUpdate,
 )
@@ -71,6 +73,12 @@ async def create_publication(
         mentions=mentions or None,
         skills=publication_data.skills or None,
         response_days=publication_data.response_days,
+        prize=publication_data.prize,
+        deadline_at=(
+            datetime.now(UTC) + timedelta(days=publication_data.challenge_days)
+            if publication_data.challenge_days
+            else None
+        ),
     )
 
     session.add(publication)
@@ -299,8 +307,16 @@ async def update_publication(
         ]
 
     # Solo las ofertas piden habilidades y prometen responder.
-    if (update_data.get("type") or publication.type) not in OPPORTUNITY_TYPES:
+    # Un reto no cambia de tipo ni se esconde, y nada se vuelve reto al editar.
+    if publication.type == "challenge":
+        update_data.pop("type", None)
+        update_data.pop("visibility", None)
+    elif update_data.get("type") == "challenge":
+        update_data.pop("type")
+    new_type = update_data.get("type") or publication.type
+    if new_type not in SKILL_TYPES:
         update_data.pop("skills", None)
+    if new_type not in OPPORTUNITY_TYPES:
         update_data.pop("response_days", None)
 
     for field, value in update_data.items():

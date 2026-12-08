@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.api.routes.challenges import badges_of
 from app.services.offer_service import response_rate
 from app.services.social_service import follow_counts
 from app.api.routes.professional import (
@@ -335,6 +336,7 @@ async def get_public_profile(
             EntryOut.model_validate(entry).model_dump(mode="json")
             for entry in await professional_entries(session, user.id)
         ],
+        badges=await badges_of(session, user.id),
         skill_details=[]
         if is_company
         else [

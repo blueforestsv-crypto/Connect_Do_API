@@ -111,7 +111,9 @@ async def _delete_expired(session: AsyncSession) -> None:
     _last_cleanup = now
 
     result = await session.execute(
-        select(Story.id, Story.media_url).where(Story.expires_at < _now()).limit(50)
+        select(Story.id, Story.media_url, Story.user_id)
+        .where(Story.expires_at < _now())
+        .limit(50)
     )
     rows = result.all()
     if not rows:
@@ -132,7 +134,13 @@ async def _delete_expired(session: AsyncSession) -> None:
         .all()
     )
     task = asyncio.get_running_loop().create_task(
-        media_service.destroy([r[1] for r in rows if r[1] not in kept])
+        media_service.destroy(
+            [
+                url
+                for _, url, user_id in rows
+                if url not in kept and media_service.owned([url], user_id)
+            ]
+        )
     )
     _cleanup_tasks.add(task)
     task.add_done_callback(_cleanup_tasks.discard)
@@ -358,4 +366,4 @@ async def delete_story(
         )
     ).first()
     if in_highlight is None:
-        await media_service.destroy([url])
+        await media_service.destroy(media_service.owned([url], current_user.id))

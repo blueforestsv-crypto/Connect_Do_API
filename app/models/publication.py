@@ -27,7 +27,7 @@ class Publication(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "type IN ('general', 'internship', 'job', 'social_service', 'freelance', 'announcement')",
+            "type IN ('general', 'internship', 'job', 'social_service', 'freelance', 'announcement', 'challenge')",
             name="ck_publications_type",
         ),
         CheckConstraint(
@@ -104,6 +104,13 @@ class Publication(Base):
     # Ofertas: habilidades que piden y en cuántos días prometen responder.
     skills: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
     response_days: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+
+    # Retos: hasta cuándo se participa y qué se gana. Al elegir ganadores se
+    # llena closed_at.
+    deadline_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    prize: Mapped[str | None] = mapped_column(String(120), nullable=True)
 
     is_active: Mapped[bool] = mapped_column(
         Boolean,

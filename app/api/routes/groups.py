@@ -663,7 +663,7 @@ async def delete_group_message(
         },
     )
     if url and "/connect_do/chat/" in url:
-        await media_service.destroy([url])
+        await media_service.destroy(media_service.owned([url], message.sender_id))
 
 
 async def _own_group_live_location(

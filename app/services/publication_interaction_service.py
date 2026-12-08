@@ -10,6 +10,7 @@ from sqlalchemy.orm import selectinload
 
 from app.services.social_service import notify_mentions, resolve_mentions
 from app.services.safety_service import blocked_ids_query
+from app.models.challenge import ChallengeSubmission
 from app.models.notification import Notification
 from app.models.profile import Profile
 from app.models.publication import Publication
@@ -84,6 +85,25 @@ async def build_publication_responses(
             can_match = viewer.account_type != "company"
             my_skills = viewer.skills
 
+    # Retos: cuántos participan y si yo también.
+    participants: dict[uuid.UUID, int] = {}
+    participating: set[uuid.UUID] = set()
+    challenge_ids = [p.id for p in publications if p.type == "challenge"]
+    if challenge_ids:
+        counts = await session.execute(
+            select(ChallengeSubmission.publication_id, func.count())
+            .where(ChallengeSubmission.publication_id.in_(challenge_ids))
+            .group_by(ChallengeSubmission.publication_id)
+        )
+        participants = dict(counts.all())
+        mine = await session.execute(
+            select(ChallengeSubmission.publication_id).where(
+                ChallengeSubmission.publication_id.in_(challenge_ids),
+                ChallengeSubmission.student_id == current_user_id,
+            )
+        )
+        participating = set(mine.scalars().all())
+
     responses: list[PublicationResponse] = []
     for publication in publications:
         response = PublicationResponse.model_validate(publication)
@@ -92,6 +112,8 @@ async def build_publication_responses(
         response.liked_by_me = publication.id in liked_ids
         response.saved_by_me = publication.id in saved_ids
         response.is_mine = publication.author_id == current_user_id
+        response.participants_count = participants.get(publication.id, 0)
+        response.participating = publication.id in participating
         if can_match and not response.is_mine:
             match = match_skills(publication.skills, my_skills)
             response.match = SkillMatch(**match) if match else None

@@ -1,4 +1,5 @@
 from app.api.routes.account import router as account_router
+from app.api.routes.challenges import router as challenges_router
 from app.api.routes.devices import router as devices_router
 from app.api.routes.legal import router as legal_router
 from app.api.routes.media import router as media_router
@@ -21,6 +22,7 @@ from app.api.routes.applications import router as applications_router
 
 __all__ = [
     "account_router",
+    "challenges_router",
     "devices_router",
     "legal_router",
     "media_router",

@@ -680,7 +680,7 @@ async def delete_message_for_everyone(
     # El archivo se borra si no está en uso en otra parte (p. ej. un sticker
     # o una historia reenviada usan su propio enlace).
     if url and "/connect_do/chat/" in url:
-        await media_service.destroy([url])
+        await media_service.destroy(media_service.owned([url], message.sender_id))
 
 
 def apply_live_location(message, lat: float | None, lng: float | None) -> dict:

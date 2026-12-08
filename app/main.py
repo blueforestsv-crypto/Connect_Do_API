@@ -24,6 +24,7 @@ from app.api.routes import (
     professional_router,
     auth_router,
     profiles_router,
+    challenges_router,
     publications_router,
     contacts_router,
     chats_router,
@@ -108,6 +109,7 @@ app.include_router(social_router)
 app.include_router(professional_router)
 app.include_router(legal_router)
 app.include_router(profiles_router)
+app.include_router(challenges_router)
 app.include_router(publications_router)
 app.include_router(contacts_router)
 app.include_router(chats_router)

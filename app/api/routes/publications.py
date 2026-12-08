@@ -24,6 +24,8 @@ from app.schemas.publication import (
     PublicationUpdate,
     SaveResponse,
 )
+from app.models.social import Follow
+from app.services.safety_service import blocked_ids_query
 from app.services.publication_interaction_service import (
     build_publication_response,
     build_publication_responses,
@@ -87,6 +89,13 @@ async def create_publication_endpoint(
             "pasantías. Cámbiala en Configuración.",
         )
 
+    is_challenge = publication_data.type == "challenge"
+    if is_challenge and current_user.account_type != "company":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo las cuentas de empresa pueden publicar retos.",
+        )
+
     mentions = await resolve_mentions(session, publication_data.mentions, current_user)
     publication = await create_publication(
         session=session,
@@ -97,7 +106,28 @@ async def create_publication_endpoint(
     )
     notify_mentions(session, mentions, current_user, publication.id, "una publicación")
 
-    if publication.visibility != "private":
+    if is_challenge:
+        # Las empresas no tienen contactos: se avisa a sus seguidores.
+        followers = await session.execute(
+            select(Follow.follower_id).where(
+                Follow.followed_id == current_user.id,
+                Follow.follower_id.not_in(blocked_ids_query(current_user.id)),
+            )
+        )
+        for follower_id in followers.scalars().all():
+            session.add(
+                Notification(
+                    user_id=follower_id,
+                    type="challenge",
+                    title="Nuevo reto",
+                    message=f"{_get_full_name(current_user)} lanzó el reto "
+                    f"«{publication.title}».",
+                    related_user_id=current_user.id,
+                    related_publication_id=publication.id,
+                    is_read=False,
+                )
+            )
+    elif publication.visibility != "private":
         contact_ids = await get_accepted_contact_ids(
             session=session,
             user_id=current_user.id,

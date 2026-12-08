@@ -109,6 +109,12 @@ async def create_application_endpoint(
             detail="La publicación no existe.",
         )
 
+    if publication.type == "challenge":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="En los retos se participa enviando tu trabajo.",
+        )
+
     if publication.author_id == current_user.id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

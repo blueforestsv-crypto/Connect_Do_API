@@ -11,6 +11,7 @@ from app.models.professional import (
     ProfileView,
     SkillEndorsement,
 )
+from app.models.challenge import ChallengeBadge, ChallengeSubmission
 from app.models.client_error import ClientError
 from app.models.chat_group import ChatGroup, ChatGroupMember, GroupMessage
 from app.models.safety import Report, UserBlock
@@ -34,6 +35,8 @@ __all__ = [
     "ChatGroup",
     "ChatGroupMember",
     "GroupMessage",
+    "ChallengeBadge",
+    "ChallengeSubmission",
     "ClientError",
     "CommentLike",
     "Follow",

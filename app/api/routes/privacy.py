@@ -21,6 +21,8 @@ from app.models.message import Message
 from app.models.publication import Publication
 from app.models.publication_interaction import PublicationComment
 from app.models.refresh_token import RefreshToken
+from app.api.routes.challenges import badges_of
+from app.models.challenge import ChallengeSubmission
 from app.models.social import Follow
 from app.models.user import User
 
@@ -233,6 +235,15 @@ async def export_my_data(
         .scalars()
         .all()
     )
+    submissions = (
+        (
+            await session.execute(
+                select(ChallengeSubmission).where(ChallengeSubmission.student_id == uid)
+            )
+        )
+        .scalars()
+        .all()
+    )
     following = (
         (
             await session.execute(
@@ -299,6 +310,18 @@ async def export_my_data(
             }
             for c in comments
         ],
+        "challenge_submissions": [
+            {
+                "challenge_id": str(s.publication_id),
+                "text": s.text,
+                "link": s.link,
+                "photos": [item.get("url") for item in s.media_items or []],
+                "won": s.is_winner,
+                "created_at": _iso(s.created_at),
+            }
+            for s in submissions
+        ],
+        "badges": await badges_of(session, uid),
         "messages": [
             {
                 "with": str(m.receiver_id if m.sender_id == uid else m.sender_id),

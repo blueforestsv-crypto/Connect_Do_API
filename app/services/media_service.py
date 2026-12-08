@@ -147,6 +147,14 @@ def resource_type_from_url(url: str) -> str:
     return "video"
 
 
+def owned(urls: list[str], owner_id: uuid.UUID) -> list[str]:
+    """Solo los archivos que subió esa persona (cada quien tiene su carpeta,
+    ver sign_upload). Filtrar SIEMPRE con esto antes de borrar: un enlace lo
+    manda la app y podría ser de otra persona."""
+    folder = re.compile(rf"^connect_do/[a-z]+/{owner_id}/[^/]+$")
+    return [url for url in urls if folder.match(public_id_from_url(url) or "")]
+
+
 async def destroy(urls: list[str]) -> None:
     """Borra archivos de Cloudinary (mejor esfuerzo: si falla, solo se avisa
     en el log; el archivo queda huérfano pero nada se rompe)."""

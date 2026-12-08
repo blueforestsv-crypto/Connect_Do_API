@@ -152,6 +152,8 @@ class PublicProfileResponse(BaseModel):
     entries: list[dict[str, Any]] = []
     # Habilidades con cuántos contactos las validaron.
     skill_details: list[dict[str, Any]] = []
+    # Insignias por ganar retos de empresas.
+    badges: list[dict[str, Any]] = []
 
     email: str | None = None
     phone: str | None = None

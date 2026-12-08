@@ -22,6 +22,7 @@ PublicationType = Literal[
     "social_service",
     "freelance",
     "announcement",
+    "challenge",
 ]
 
 PublicationModality = Literal[
@@ -46,6 +47,12 @@ ResponseDays = Literal[3, 7, 14]
 
 # Tipos a los que alguien se postula.
 OPPORTUNITY_TYPES = ("job", "internship", "social_service", "freelance")
+
+# Cuánto puede durar un reto.
+ChallengeDays = Literal[7, 14, 21, 30]
+
+# Tipos que piden habilidades (los retos también).
+SKILL_TYPES = (*OPPORTUNITY_TYPES, "challenge")
 
 # Lo que una persona puede llenar en su perfil alcanza para cumplirlas todas.
 MAX_OFFER_SKILLS = 6
@@ -97,6 +104,9 @@ class PublicationCreate(BaseModel):
     mentions: list[uuid.UUID] = Field(default_factory=list, max_length=10)
     skills: list[str] = Field(default_factory=list, max_length=30)
     response_days: ResponseDays | None = None
+    # Solo retos.
+    challenge_days: ChallengeDays | None = None
+    prize: str | None = Field(default=None, max_length=120)
 
     @field_validator("skills")
     @classmethod
@@ -105,9 +115,18 @@ class PublicationCreate(BaseModel):
 
     @model_validator(mode="after")
     def only_in_offers(self) -> "PublicationCreate":
-        if self.type not in OPPORTUNITY_TYPES:
+        if self.type not in SKILL_TYPES:
             self.skills = []
+        if self.type not in OPPORTUNITY_TYPES:
             self.response_days = None
+        if self.type == "challenge":
+            if self.challenge_days is None:
+                raise ValueError("Elige cuánto dura el reto.")
+            self.visibility = "public"
+            self.prize = (self.prize or "").strip() or None
+        else:
+            self.challenge_days = None
+            self.prize = None
         return self
 
 
@@ -176,6 +195,11 @@ class PublicationResponse(BaseModel):
     response_days: int | None = None
     # Qué tanto cumple quien la mira (solo estudiantes).
     match: SkillMatch | None = None
+    # Retos.
+    deadline_at: datetime | None = None
+    prize: str | None = None
+    participants_count: int = 0
+    participating: bool = False
 
     @field_validator("skills", mode="before")
     @classmethod

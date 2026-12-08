@@ -16,6 +16,7 @@ from app.api.dependencies import get_current_user
 from app.db.session import get_db_session
 from app.models.contact_request import ContactRequest
 from app.models.message import Message
+from app.models.challenge import ChallengeSubmission
 from app.models.publication import Publication
 from app.models.publication_interaction import PublicationComment
 from app.models.safety import REPORT_REASONS, Report, UserBlock
@@ -386,6 +387,7 @@ async def admin_resolve_report(
             user.is_active = False
             await revoke_all_user_refresh_tokens(session=session, user_id=user.id)
 
+    owner_id = report.target_user_id
     now = datetime.now(UTC)
     # El mismo contenido puede tener varios reportes: se resuelven juntos.
     await session.execute(
@@ -402,8 +404,8 @@ async def admin_resolve_report(
         )
     )
     await session.commit()
-    if urls:
-        await media_service.destroy(urls)
+    if urls and owner_id:
+        await media_service.destroy(media_service.owned(urls, owner_id))
 
 
 # =====================================================
@@ -452,10 +454,19 @@ async def delete_my_account(
             if isinstance(item, dict) and item.get("url"):
                 urls.append(item["url"])
 
+    # También las fotos de los trabajos enviados a retos.
+    works = await session.execute(
+        select(ChallengeSubmission.media_items).where(
+            ChallengeSubmission.student_id == current_user.id
+        )
+    )
+    for media_items in works.scalars().all():
+        urls += [item["url"] for item in media_items or [] if item.get("url")]
+
     # Todo lo demás se borra en cascada (perfil, publicaciones, mensajes,
     # contactos, postulaciones, CV, historias, notificaciones, sesiones).
     user_id = current_user.id
     session.expunge(current_user)
     await session.execute(delete(User).where(User.id == user_id))
     await session.commit()
-    await media_service.destroy(urls)
+    await media_service.destroy(media_service.owned(urls, user_id))
