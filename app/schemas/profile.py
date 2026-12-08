@@ -154,6 +154,8 @@ class PublicProfileResponse(BaseModel):
     skill_details: list[dict[str, Any]] = []
     # Insignias por ganar retos de empresas.
     badges: list[dict[str, Any]] = []
+    # Su canción de hoy (ver /songs).
+    song: dict[str, Any] | None = None
 
     email: str | None = None
     phone: str | None = None

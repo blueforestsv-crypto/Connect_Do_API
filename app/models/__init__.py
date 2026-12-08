@@ -18,6 +18,7 @@ from app.models.safety import Report, UserBlock
 from app.models.social import CommentLike, Follow, Highlight, HighlightItem
 from app.models.sticker import Sticker
 from app.models.interview import Interview
+from app.models.song import DailySong, SongReaction
 from app.models.talent import TalentDecision
 from app.models.story import Story, StoryView
 
@@ -50,5 +51,7 @@ __all__ = [
     "SkillEndorsement",
     "Application",
     "Interview",
+    "DailySong",
+    "SongReaction",
     "TalentDecision",
 ]

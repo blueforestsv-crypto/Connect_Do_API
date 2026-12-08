@@ -20,6 +20,7 @@ from app.api.routes import (
     groups_router,
     company_router,
     discover_router,
+    songs_router,
     interviews_router,
     privacy_router,
     social_router,
@@ -119,6 +120,7 @@ app.include_router(chats_router)
 app.include_router(notifications_router)
 app.include_router(applications_router)
 app.include_router(interviews_router)
+app.include_router(songs_router)
 
 
 @app.get("/health", tags=["Health"])

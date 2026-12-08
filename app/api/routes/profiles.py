@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.routes.challenges import badges_of
+from app.api.routes.songs import song_of
 from app.services.offer_service import response_rate
 from app.services.social_service import follow_counts
 from app.api.routes.professional import (
@@ -314,7 +315,10 @@ async def get_public_profile(
         await session.execute(select(CvFile.user_id).where(CvFile.user_id == user.id))
     ).first() is not None
 
+    song = await song_of(session, current_user, user.id)
+
     return PublicProfileResponse(
+        song=song.model_dump(mode="json") if song else None,
         user_id=user.id,
         first_name=user.first_name,
         last_name=user.last_name,
