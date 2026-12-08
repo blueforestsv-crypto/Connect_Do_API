@@ -1,6 +1,7 @@
 """Seguir, Explorar, sugerencias e historias destacadas."""
 
 import uuid
+from collections import Counter
 from typing import Literal
 from datetime import UTC, datetime, timedelta
 
@@ -26,11 +27,13 @@ from app.schemas.publication import PublicationResponse
 from app.services.people_service import get_contact_status
 from app.services.publication_interaction_service import build_publication_responses
 from app.services.publication_service import _private_author_ids
-from app.services.safety_service import blocked_ids_query, is_blocked
+from app.services.safety_service import blocked_ids, blocked_ids_query, is_blocked
 
 router = APIRouter(tags=["Social"])
 
 MAX_HIGHLIGHTS = 20
+# De cuántas personas afines se eligen las sugerencias.
+SUGGESTION_POOL = 300
 MAX_HIGHLIGHT_ITEMS = 50
 
 
@@ -277,16 +280,55 @@ async def companies(
 # =====================================================
 # EXPLORAR Y SUGERENCIAS
 # =====================================================
+async def _mutual_contacts(
+    session: AsyncSession, user_id: uuid.UUID
+) -> Counter[uuid.UUID]:
+    """Cuántos contactos en común tengo con cada persona."""
+    rows = await session.execute(
+        select(ContactRequest.requester_id, ContactRequest.receiver_id).where(
+            or_(
+                ContactRequest.requester_id == user_id,
+                ContactRequest.receiver_id == user_id,
+            ),
+            ContactRequest.status == "accepted",
+        )
+    )
+    mine = {b if a == user_id else a for a, b in rows.all()}
+    # Un contacto bloqueado no debe delatar a los suyos.
+    mine -= await blocked_ids(session, user_id)
+    mutual: Counter[uuid.UUID] = Counter()
+    if not mine:
+        return mutual
+    rows = await session.execute(
+        select(ContactRequest.requester_id, ContactRequest.receiver_id).where(
+            or_(
+                ContactRequest.requester_id.in_(mine),
+                ContactRequest.receiver_id.in_(mine),
+            ),
+            ContactRequest.status == "accepted",
+        )
+    )
+    for a, b in rows.all():
+        if a in mine:
+            mutual[b] += 1
+        if b in mine:
+            mutual[a] += 1
+    return mutual
+
+
 async def suggestions(
-    session: AsyncSession, user: User, limit: int = 15
+    session: AsyncSession, user: User, limit: int = 15, fill: bool = False
 ) -> list[PersonCard]:
-    """Personas que quizá conozcas: misma universidad o carrera, o que te
-    siguen. Sin contactos, bloqueados ni a quienes ya sigues."""
+    """Personas que quizá conozcas: contactos en común, quien te sigue y
+    misma carrera o universidad. Sin contactos, solicitudes, bloqueados ni
+    a quienes ya sigues. Con [fill], si faltan, se completa con perfiles
+    públicos nuevos."""
     me = (
         await session.execute(select(Profile).where(Profile.user_id == user.id))
     ).scalar_one_or_none()
     following = await _my_following(session, user.id)
-    contacts = select(
+    # Cualquier solicitud, también las rechazadas: no se insiste.
+    requested = select(
         func.coalesce(
             func.nullif(ContactRequest.receiver_id, user.id),
             ContactRequest.requester_id,
@@ -296,18 +338,19 @@ async def suggestions(
             ContactRequest.requester_id == user.id,
             ContactRequest.receiver_id == user.id,
         ),
-        ContactRequest.status.in_(("accepted", "pending")),
     )
-    follows_me = select(Follow.follower_id).where(Follow.followed_id == user.id)
+    follower_ids = set(
+        (
+            await session.execute(
+                select(Follow.follower_id).where(Follow.followed_id == user.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    mutual = await _mutual_contacts(session, user.id)
 
-    affinity = []
-    if me and me.career:
-        affinity.append(Profile.career == me.career)
-    if me and me.university:
-        affinity.append(Profile.university == me.university)
-    affinity.append(User.id.in_(follows_me))
-
-    result = await session.execute(
+    base = (
         select(User)
         .join(Profile, Profile.user_id == User.id)
         .options(selectinload(User.profile))
@@ -315,26 +358,66 @@ async def suggestions(
             User.id != user.id,
             User.is_active.is_(True),
             User.id.not_in(blocked_ids_query(user.id)),
-            User.id.not_in(contacts),
+            User.id.not_in(requested),
             User.id.not_in(following or [uuid.uuid4()]),
             # Las empresas van aparte (GET /companies).
             User.account_type != "company",
-            or_(*affinity),
         )
         .order_by(User.created_at.desc())
-        .limit(limit)
     )
-    follower_ids = set((await session.execute(follows_me)).scalars().all())
+
+    affinity = [User.id.in_(follower_ids | set(mutual))]
+    if me and me.career:
+        affinity.append(Profile.career == me.career)
+    if me and me.university:
+        affinity.append(Profile.university == me.university)
+
+    # Los más cercanos primero, para que el tope no los deje fuera.
+    close = base.order_by(None).order_by(affinity[0].desc(), User.created_at.desc())
+    people = list(
+        (await session.execute(close.where(or_(*affinity)).limit(SUGGESTION_POOL)))
+        .scalars()
+        .all()
+    )
+
+    def same(field: str, person: User) -> bool:
+        mine = getattr(me, field, None)
+        return bool(mine) and getattr(person.profile, field) == mine
+
+    def score(person: User) -> int:
+        return (
+            min(mutual[person.id], 5) * 3
+            + (person.id in follower_ids) * 3
+            + same("career", person) * 2
+            + same("university", person)
+        )
+
+    # sort es estable: a igual puntaje, primero los más nuevos.
+    people.sort(key=score, reverse=True)
+    people = people[:limit]
+
+    if fill and len(people) < limit:
+        extra = await session.execute(
+            base.where(
+                User.id.not_in([p.id for p in people] or [uuid.uuid4()]),
+                Profile.is_private.is_(False),
+            ).limit(limit - len(people))
+        )
+        people += extra.scalars().all()
 
     cards = []
-    for person in result.scalars().all():
-        p = person.profile
-        if person.id in follower_ids:
+    for person in people:
+        count = mutual[person.id]
+        if count:
+            reason = (
+                "1 contacto en común" if count == 1 else f"{count} contactos en común"
+            )
+        elif person.id in follower_ids:
             reason = "Te sigue"
-        elif me and p and me.career and p.career == me.career:
+        elif same("career", person):
             reason = "Misma carrera"
-        elif me and p and me.university and p.university == me.university:
-            reason = f"También de {p.university}"
+        elif same("university", person):
+            reason = f"También de {person.profile.university}"
         else:
             reason = None
         cards.append(_person(person, following, reason))
@@ -346,7 +429,10 @@ async def people_suggestions(
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> list[PersonCard]:
-    return await suggestions(session, current_user)
+    if current_user.account_type == "company":
+        # Las empresas no se conectan con personas.
+        return []
+    return await suggestions(session, current_user, limit=30, fill=True)
 
 
 @router.get(
