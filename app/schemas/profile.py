@@ -144,6 +144,8 @@ class PublicProfileResponse(BaseModel):
     follows_me: bool = False
     # Empresas: cuántas ofertas tienen abiertas.
     open_jobs_count: int = 0
+    # Empresas: % de veces que respondieron en su plazo (None: aún no se sabe).
+    response_rate: int | None = None
     # Permite que cualquiera le escriba (Privacidad).
     accepts_messages: bool = False
     # Experiencia, formación, certificaciones… (ver /profiles/me/entries).

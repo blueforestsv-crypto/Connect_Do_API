@@ -11,6 +11,7 @@ from sqlalchemy.orm import selectinload
 from app.services.social_service import notify_mentions, resolve_mentions
 from app.services.safety_service import blocked_ids_query
 from app.models.notification import Notification
+from app.models.profile import Profile
 from app.models.publication import Publication
 from app.models.social import CommentLike
 from app.models.publication_interaction import (
@@ -19,7 +20,8 @@ from app.models.publication_interaction import (
     PublicationSave,
 )
 from app.models.user import User
-from app.schemas.publication import CommentResponse, PublicationResponse
+from app.schemas.publication import CommentResponse, PublicationResponse, SkillMatch
+from app.services.offer_service import match_skills
 
 
 # =====================================================
@@ -67,6 +69,21 @@ async def build_publication_responses(
     )
     saved_ids = set(saved_result.scalars().all())
 
+    # Habilidades de quien mira, solo si alguna oferta las pide.
+    my_skills: list[str] | None = None
+    can_match = False
+    if any(publication.skills for publication in publications):
+        viewer = (
+            await session.execute(
+                select(User.account_type, Profile.skills)
+                .outerjoin(Profile, Profile.user_id == User.id)
+                .where(User.id == current_user_id)
+            )
+        ).first()
+        if viewer is not None:
+            can_match = viewer.account_type != "company"
+            my_skills = viewer.skills
+
     responses: list[PublicationResponse] = []
     for publication in publications:
         response = PublicationResponse.model_validate(publication)
@@ -75,6 +92,9 @@ async def build_publication_responses(
         response.liked_by_me = publication.id in liked_ids
         response.saved_by_me = publication.id in saved_ids
         response.is_mine = publication.author_id == current_user_id
+        if can_match and not response.is_mine:
+            match = match_skills(publication.skills, my_skills)
+            response.match = SkillMatch(**match) if match else None
         responses.append(response)
 
     return responses

@@ -98,6 +98,30 @@ class Application(Base):
         nullable=False,
     )
 
+    # Hasta cuándo prometió responder la empresa, y cuándo lo hizo.
+    respond_by: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    responded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    @property
+    def match_percent(self) -> int | None:
+        """Compatibilidad con la oferta (si los datos están cargados)."""
+        from app.services.offer_service import match_skills
+
+        publication = self.__dict__.get("publication")
+        student = self.__dict__.get("student")
+        profile = student.__dict__.get("profile") if student else None
+        if publication is None:
+            return None
+        match = match_skills(publication.skills, profile.skills if profile else None)
+        return match["percent"] if match else None
+
     publication: Mapped["Publication"] = relationship(
         "Publication",
         back_populates="applications",

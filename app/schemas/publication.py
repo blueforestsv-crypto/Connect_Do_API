@@ -12,6 +12,7 @@ from pydantic import (
 )
 
 from app.services import media_service
+from app.services.offer_service import clean_skills
 
 
 PublicationType = Literal[
@@ -39,6 +40,24 @@ PublicationMediaType = Literal[
     "image",
     "video",
 ]
+
+
+ResponseDays = Literal[3, 7, 14]
+
+# Tipos a los que alguien se postula.
+OPPORTUNITY_TYPES = ("job", "internship", "social_service", "freelance")
+
+# Lo que una persona puede llenar en su perfil alcanza para cumplirlas todas.
+MAX_OFFER_SKILLS = 6
+
+
+def _offer_skills(value: list[str] | None) -> list[str] | None:
+    if value is None:
+        return None
+    value = clean_skills(value)
+    if len(value) > MAX_OFFER_SKILLS:
+        raise ValueError(f"Pide hasta {MAX_OFFER_SKILLS} habilidades.")
+    return value
 
 
 class PublicationMediaItem(BaseModel):
@@ -76,6 +95,20 @@ class PublicationCreate(BaseModel):
     image_url: str | None = Field(default=None, max_length=500)
     media_items: list[PublicationMediaItem] = Field(default_factory=list, max_length=6)
     mentions: list[uuid.UUID] = Field(default_factory=list, max_length=10)
+    skills: list[str] = Field(default_factory=list, max_length=30)
+    response_days: ResponseDays | None = None
+
+    @field_validator("skills")
+    @classmethod
+    def check_skills(cls, value: list[str]) -> list[str]:
+        return _offer_skills(value) or []
+
+    @model_validator(mode="after")
+    def only_in_offers(self) -> "PublicationCreate":
+        if self.type not in OPPORTUNITY_TYPES:
+            self.skills = []
+            self.response_days = None
+        return self
 
 
 class PublicationUpdate(BaseModel):
@@ -88,6 +121,13 @@ class PublicationUpdate(BaseModel):
     image_url: str | None = Field(default=None, max_length=500)
     media_items: list[PublicationMediaItem] | None = None
     is_active: bool | None = None
+    skills: list[str] | None = Field(default=None, max_length=30)
+    response_days: ResponseDays | None = None
+
+    @field_validator("skills")
+    @classmethod
+    def check_skills(cls, value: list[str] | None) -> list[str] | None:
+        return _offer_skills(value)
 
 
 class PublicationAuthorResponse(BaseModel):
@@ -108,6 +148,12 @@ class PublicationAuthorResponse(BaseModel):
         return ""
 
 
+class SkillMatch(BaseModel):
+    percent: int
+    matched: list[str]
+    missing: list[str]
+
+
 class PublicationResponse(BaseModel):
     id: uuid.UUID
     author_id: uuid.UUID
@@ -125,6 +171,16 @@ class PublicationResponse(BaseModel):
     author: PublicationAuthorResponse
     # Oferta cerrada: ya no recibe postulaciones.
     closed_at: datetime | None = None
+    # Ofertas: habilidades que piden y días en que prometen responder.
+    skills: list[str] = []
+    response_days: int | None = None
+    # Qué tanto cumple quien la mira (solo estudiantes).
+    match: SkillMatch | None = None
+
+    @field_validator("skills", mode="before")
+    @classmethod
+    def no_skills(cls, value: object) -> object:
+        return value or []
 
     @computed_field
     @property

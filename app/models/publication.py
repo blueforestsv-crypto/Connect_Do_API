@@ -7,6 +7,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    SmallInteger,
     String,
     Text,
     func,
@@ -99,6 +100,10 @@ class Publication(Base):
 
     # Personas mencionadas con @: [{"id": "...", "name": "Ana López"}].
     mentions: Mapped[list[dict] | None] = mapped_column(JSONB, nullable=True)
+
+    # Ofertas: habilidades que piden y en cuántos días prometen responder.
+    skills: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
+    response_days: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
 
     is_active: Mapped[bool] = mapped_column(
         Boolean,

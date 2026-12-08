@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
@@ -20,6 +21,7 @@ from app.schemas.application import (
     ApplicationResponse,
     ApplicationUpdate,
 )
+from app.services.offer_service import mark_answered
 
 router = APIRouter(prefix="/applications", tags=["Applications"])
 
@@ -140,6 +142,12 @@ async def create_application_endpoint(
         profile_snapshot=profile_snapshot,
         cv_url=profile_snapshot.get("cv_url"),
         cover_message=application_data.cover_message,
+        # La promesa queda fija aunque después editen la oferta.
+        respond_by=(
+            datetime.now(UTC) + timedelta(days=publication.response_days)
+            if publication.response_days
+            else None
+        ),
     )
 
     session.add(application)
@@ -296,6 +304,7 @@ async def update_application_status_endpoint(
 
     changed = application.status != application_data.status
     application.status = application_data.status
+    mark_answered(application)
 
     notice = _STATUS_NOTICES.get(application_data.status)
     if changed and notice:
@@ -399,6 +408,7 @@ async def contact_application_student_endpoint(
     # devuelve a "contactado".
     if application.status in ("new", "reviewed"):
         application.status = "contacted"
+    mark_answered(application)
 
     await session.commit()
 

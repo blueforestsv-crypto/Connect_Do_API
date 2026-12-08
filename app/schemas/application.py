@@ -68,6 +68,11 @@ class ApplicationResponse(BaseModel):
     cover_message: str | None
     created_at: datetime
     updated_at: datetime
+    # Plazo prometido por la empresa y cuándo respondió.
+    respond_by: datetime | None = None
+    responded_at: datetime | None = None
+    # Compatibilidad de la persona con lo que pide la oferta.
+    match_percent: int | None = None
 
     publication: ApplicationPublicationResponse | None = None
     student: ApplicationStudentResponse | None = None

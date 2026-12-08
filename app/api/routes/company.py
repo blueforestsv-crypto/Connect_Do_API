@@ -18,6 +18,7 @@ from app.models.professional import ProfileView
 from app.models.profile import Profile
 from app.models.publication import Publication
 from app.models.user import User
+from app.services.offer_service import overdue_count
 from app.services.safety_service import blocked_ids_query
 
 router = APIRouter(prefix="/company", tags=["Company"])
@@ -62,6 +63,8 @@ class DashboardTotals(BaseModel):
     applicants: int = 0
     new_last_7_days: int = 0
     profile_views_7_days: int = 0
+    # Sin responder y con el plazo vencido.
+    overdue: int = 0
     by_status: dict[str, int] = {}
 
 
@@ -168,6 +171,7 @@ async def company_dashboard(
             applicants=sum(by_status.values()),
             new_last_7_days=new_week,
             profile_views_7_days=views_week,
+            overdue=await overdue_count(session, company.id),
             by_status=by_status,
         ),
         offers=[

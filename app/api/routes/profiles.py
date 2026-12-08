@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.services.offer_service import response_rate
 from app.services.social_service import follow_counts
 from app.api.routes.professional import (
     EntryOut,
@@ -282,6 +283,11 @@ async def get_public_profile(
             await open_jobs_count(session, user.id)
             if user.account_type == "company"
             else 0
+        ),
+        "response_rate": (
+            await response_rate(session, user.id)
+            if user.account_type == "company"
+            else None
         ),
     }
     # Una empresa no tiene CV ni habilidades que validar.

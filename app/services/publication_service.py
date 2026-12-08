@@ -11,7 +11,11 @@ from app.models.profile import Profile
 from app.models.publication import Publication
 from app.models.publication_interaction import PublicationSave
 from app.models.user import User
-from app.schemas.publication import PublicationCreate, PublicationUpdate
+from app.schemas.publication import (
+    OPPORTUNITY_TYPES,
+    PublicationCreate,
+    PublicationUpdate,
+)
 
 
 async def get_accepted_contact_ids(
@@ -65,6 +69,8 @@ async def create_publication(
             media_item.model_dump() for media_item in publication_data.media_items
         ],
         mentions=mentions or None,
+        skills=publication_data.skills or None,
+        response_days=publication_data.response_days,
     )
 
     session.add(publication)
@@ -291,6 +297,11 @@ async def update_publication(
         update_data["media_items"] = [
             media_item.model_dump() for media_item in publication_data.media_items or []
         ]
+
+    # Solo las ofertas piden habilidades y prometen responder.
+    if (update_data.get("type") or publication.type) not in OPPORTUNITY_TYPES:
+        update_data.pop("skills", None)
+        update_data.pop("response_days", None)
 
     for field, value in update_data.items():
         setattr(publication, field, value)
