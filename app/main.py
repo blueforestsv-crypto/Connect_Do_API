@@ -19,6 +19,7 @@ from app.api.routes import (
     realtime_router,
     groups_router,
     company_router,
+    discover_router,
     privacy_router,
     social_router,
     professional_router,
@@ -104,6 +105,7 @@ app.include_router(safety_router)
 app.include_router(realtime_router)
 app.include_router(groups_router)
 app.include_router(company_router)
+app.include_router(discover_router)
 app.include_router(privacy_router)
 app.include_router(social_router)
 app.include_router(professional_router)

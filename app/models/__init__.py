@@ -17,6 +17,7 @@ from app.models.chat_group import ChatGroup, ChatGroupMember, GroupMessage
 from app.models.safety import Report, UserBlock
 from app.models.social import CommentLike, Follow, Highlight, HighlightItem
 from app.models.sticker import Sticker
+from app.models.talent import TalentDecision
 from app.models.story import Story, StoryView
 
 __all__ = [
@@ -47,4 +48,5 @@ __all__ = [
     "ProfileView",
     "SkillEndorsement",
     "Application",
+    "TalentDecision",
 ]
