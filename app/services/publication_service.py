@@ -169,6 +169,40 @@ async def can_user_view_publication(
     return False
 
 
+async def visible_shared(
+    session: AsyncSession, ids: set[uuid.UUID], user_id: uuid.UUID
+) -> list[Publication]:
+    """Originales compartidas que [user_id] puede ver (mismas reglas que el
+    inicio: ni bloqueados, ni privadas, ni cuentas suspendidas)."""
+    if not ids:
+        return []
+    contact_ids = await get_accepted_contact_ids(session=session, user_id=user_id)
+    result = await session.execute(
+        select(Publication)
+        .options(selectinload(Publication.author).selectinload(User.profile))
+        .where(
+            Publication.id.in_(ids),
+            Publication.is_active.is_(True),
+            Publication.author_id.not_in(blocked_ids_query(user_id)),
+            Publication.author_id.not_in(
+                select(User.id).where(User.is_active.is_(False))
+            ),
+            or_(
+                Publication.author_id == user_id,
+                and_(
+                    Publication.visibility == "public",
+                    Publication.author_id.not_in(_private_author_ids()),
+                ),
+                and_(
+                    Publication.visibility.in_(("public", "contacts")),
+                    Publication.author_id.in_(contact_ids),
+                ),
+            ),
+        )
+    )
+    return list(result.scalars().all())
+
+
 async def list_publications(
     session: AsyncSession,
     *,

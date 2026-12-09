@@ -112,6 +112,14 @@ class Publication(Base):
     )
     prize: Mapped[str | None] = mapped_column(String(120), nullable=True)
 
+    # Publicación de otra persona que se comparte en el inicio propio.
+    shared_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("publications.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+
     is_active: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,

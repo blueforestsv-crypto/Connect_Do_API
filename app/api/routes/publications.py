@@ -23,6 +23,7 @@ from app.schemas.publication import (
     PublicationResponse,
     PublicationUpdate,
     SaveResponse,
+    ShareCreate,
 )
 from app.models.social import Follow
 from app.services.safety_service import blocked_ids_query
@@ -45,6 +46,7 @@ from app.services.publication_service import (
     delete_publication,
     get_accepted_contact_ids,
     get_publication_by_id,
+    is_private_profile,
     list_publications,
     update_publication,
 )
@@ -346,6 +348,64 @@ async def _get_visible_publication(
         )
 
     return publication
+
+
+@router.post(
+    "/{publication_id}/share",
+    response_model=PublicationResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit("publication", 10, 600))],
+    summary="Compartir en mi inicio",
+)
+async def share_publication_endpoint(
+    publication_id: uuid.UUID,
+    data: ShareCreate,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> PublicationResponse:
+    original = await _get_visible_publication(session, publication_id, current_user)
+    if original.shared_id is not None:
+        # Compartir algo ya compartido apunta a la original.
+        original = await _get_visible_publication(
+            session, original.shared_id, current_user
+        )
+    if original.visibility != "public" or await is_private_profile(
+        session, original.author_id
+    ):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Solo se pueden compartir publicaciones públicas.",
+        )
+
+    share = Publication(
+        author_id=current_user.id,
+        type="general",
+        # Lo que ven las versiones anteriores de la app.
+        title="Compartió una publicación",
+        description=data.text.strip(),
+        visibility=data.visibility,
+        media_items=[],
+        shared_id=original.id,
+    )
+    session.add(share)
+    await session.flush()
+    if original.author_id != current_user.id:
+        session.add(
+            Notification(
+                user_id=original.author_id,
+                type="share",
+                title="Compartieron tu publicación",
+                message=f"{_get_full_name(current_user)} compartió tu publicación.",
+                related_user_id=current_user.id,
+                # La original: la compartida puede ser solo para contactos.
+                related_publication_id=original.id,
+                is_read=False,
+            )
+        )
+    await session.commit()
+
+    created = await get_publication_by_id(session=session, publication_id=share.id)
+    return await build_publication_response(session, created, current_user.id)
 
 
 @router.put("/{publication_id}/save", response_model=SaveResponse)

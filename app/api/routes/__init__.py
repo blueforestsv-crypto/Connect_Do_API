@@ -8,6 +8,7 @@ from app.api.routes.company import router as company_router
 from app.api.routes.discover import router as discover_router
 from app.api.routes.interviews import router as interviews_router
 from app.api.routes.songs import router as songs_router
+from app.api.routes.links import router as links_router
 from app.api.routes.groups import router as groups_router
 from app.api.routes.privacy import router as privacy_router
 from app.api.routes.realtime import router as realtime_router
@@ -36,6 +37,7 @@ __all__ = [
     "groups_router",
     "company_router",
     "discover_router",
+    "links_router",
     "songs_router",
     "interviews_router",
     "privacy_router",

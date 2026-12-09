@@ -219,7 +219,17 @@ class PublicationResponse(BaseModel):
     is_mine: bool = False
     mentions: list[dict] | None = None
 
+    # Compartida: la original va en `shared` (vacía si ya no se puede ver).
+    shared_id: uuid.UUID | None = None
+    shared: "PublicationResponse | None" = None
+    shares_count: int = 0
+
     model_config = ConfigDict(from_attributes=True)
+
+
+class ShareCreate(BaseModel):
+    text: str = Field(default="", max_length=1000)
+    visibility: Literal["public", "contacts"] = "contacts"
 
 
 class SaveResponse(BaseModel):

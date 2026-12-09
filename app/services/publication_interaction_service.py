@@ -23,6 +23,7 @@ from app.models.publication_interaction import (
 from app.models.user import User
 from app.schemas.publication import CommentResponse, PublicationResponse, SkillMatch
 from app.services.offer_service import match_skills
+from app.services.publication_service import visible_shared
 
 
 # =====================================================
@@ -104,6 +105,24 @@ async def build_publication_responses(
         )
         participating = set(mine.scalars().all())
 
+    shares_result = await session.execute(
+        select(Publication.shared_id, func.count())
+        .where(Publication.shared_id.in_(ids), Publication.is_active.is_(True))
+        .group_by(Publication.shared_id)
+    )
+    shares_count = dict(shares_result.all())
+
+    # Las originales de lo compartido (una compartida nunca apunta a otra).
+    shared_ids = {p.shared_id for p in publications if p.shared_id}
+    shared = {
+        response.id: response
+        for response in await build_publication_responses(
+            session,
+            await visible_shared(session, shared_ids, current_user_id),
+            current_user_id,
+        )
+    }
+
     responses: list[PublicationResponse] = []
     for publication in publications:
         response = PublicationResponse.model_validate(publication)
@@ -114,6 +133,8 @@ async def build_publication_responses(
         response.is_mine = publication.author_id == current_user_id
         response.participants_count = participants.get(publication.id, 0)
         response.participating = publication.id in participating
+        response.shares_count = shares_count.get(publication.id, 0)
+        response.shared = shared.get(publication.shared_id)
         if can_match and not response.is_mine:
             match = match_skills(publication.skills, my_skills)
             response.match = SkillMatch(**match) if match else None
