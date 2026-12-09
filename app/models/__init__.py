@@ -20,11 +20,14 @@ from app.models.sticker import Sticker
 from app.models.interview import Interview
 from app.models.song import DailySong, SongReaction
 from app.models.ads import Ad, AdDailyStat, AdSet, Campaign
+from app.models.daily import DailyAnswer, DailyStreak
 from app.models.talent import TalentDecision
 from app.models.story import Story, StoryView
 
 __all__ = [
     "Ad",
+    "DailyAnswer",
+    "DailyStreak",
     "AdDailyStat",
     "AdSet",
     "Campaign",

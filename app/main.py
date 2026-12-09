@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.routes import (
     account_router,
     ads_router,
+    daily_router,
     devices_router,
     legal_router,
     media_router,
@@ -52,7 +53,26 @@ async def lifespan(_: FastAPI):
         task = asyncio.create_task(_migrate_avatars_safely())
         _startup_tasks.add(task)
         task.add_done_callback(_startup_tasks.discard)
+        loop = asyncio.create_task(_maintenance_loop())
+        _startup_tasks.add(loop)
+        loop.add_done_callback(_startup_tasks.discard)
     yield
+
+
+async def _maintenance_loop() -> None:
+    """Cada 5 minutos: recordatorios de entrevistas y limpieza de La del día."""
+    from app.api.routes.daily import delete_old_answers
+    from app.db.session import AsyncSessionLocal
+    from app.services.reminder_service import send_interview_reminders
+
+    while True:
+        try:
+            async with AsyncSessionLocal() as session:
+                await send_interview_reminders(session)
+                await delete_old_answers(session)
+        except Exception:  # noqa: BLE001 - nunca debe tumbar el servidor
+            logging.getLogger(__name__).exception("Falló el mantenimiento periódico")
+        await asyncio.sleep(300)
 
 
 async def _migrate_avatars_safely() -> None:
@@ -125,6 +145,7 @@ app.include_router(interviews_router)
 app.include_router(songs_router)
 app.include_router(links_router)
 app.include_router(ads_router)
+app.include_router(daily_router)
 
 
 @app.get("/health", tags=["Health"])

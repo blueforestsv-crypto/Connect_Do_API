@@ -247,6 +247,7 @@ async def answer(
             )
         interview.status = "confirmed"
         interview.starts_at = slot
+        interview.reminded = 0
         text = "{name} confirmó su entrevista para «{title}»: " + _when(slot) + "."
 
     await _notify(session, application, current_user, text)
