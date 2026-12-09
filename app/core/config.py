@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     cloudinary_api_key: str = ""
     cloudinary_api_secret: str = ""
 
+    # Anuncios: precio por cada mil vistas, en centavos de dólar.
+    ads_cpm_cents: int = 200
+
     # Límites anti-spam (se apagan en las pruebas).
     rate_limit_enabled: bool = True
 

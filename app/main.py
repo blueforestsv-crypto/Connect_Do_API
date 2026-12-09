@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes import (
     account_router,
+    ads_router,
     devices_router,
     legal_router,
     media_router,
@@ -123,6 +124,7 @@ app.include_router(applications_router)
 app.include_router(interviews_router)
 app.include_router(songs_router)
 app.include_router(links_router)
+app.include_router(ads_router)
 
 
 @app.get("/health", tags=["Health"])

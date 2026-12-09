@@ -21,10 +21,12 @@ from app.api.routes.profiles import router as profiles_router
 from app.api.routes.publications import router as publications_router
 from app.api.routes.contacts import router as contacts_router
 from app.api.routes.chats import router as chats_router
+from app.api.routes.ads import router as ads_router
 from app.api.routes.notifications import router as notifications_router
 from app.api.routes.applications import router as applications_router
 
 __all__ = [
+    "ads_router",
     "account_router",
     "challenges_router",
     "devices_router",
